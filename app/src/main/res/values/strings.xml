@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Krono</string>
+
+    <!-- Navegación principal -->
+    <string name="nav_dashboard">Inicio</string>
+    <string name="nav_calendar">Calendario</string>
+    <string name="nav_tasks">Tareas</string>
+    <string name="nav_statistics">Estadísticas</string>
+    <string name="nav_settings">Configuración</string>
+
+    <!-- Canales de notificación -->
+    <string name="notification_group_reminders">Recordatorios y tareas</string>
+    <string name="notification_channel_normal_name">Recordatorios de tareas</string>
+    <string name="notification_channel_normal_desc">Avisos anticipados y en la hora de vencimiento de tus tareas.</string>
+    <string name="notification_channel_urgent_name">Recordatorios urgentes y persistentes</string>
+    <string name="notification_channel_urgent_desc">Avisos prioritarios o repetidos hasta completar o posponer la tarea.</string>
+    <string name="notification_channel_overdue_name">Tareas vencidas</string>
+    <string name="notification_channel_overdue_desc">Avisos cuando una tarea supera su fecha y hora límite.</string>
+
+    <!-- Acciones comunes -->
+    <string name="action_complete">Completar</string>
+    <string name="action_snooze_10m">Posponer 10 min</string>
+    <string name="action_open">Abrir</string>
+    <string name="action_retry">Reintentar</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_confirm">Confirmar</string>
+    <string name="action_delete">Eliminar</string>
+    <string name="action_save">Guardar</string>
+    <string name="action_undo">Deshacer</string>
+    <string name="action_new_task">Nueva tarea</string>
+
+    <!-- Mensajes de error genéricos -->
+    <string name="error_generic">Ocurrió un error inesperado. Inténtalo de nuevo.</string>
+</resources>

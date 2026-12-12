@@ -1,0 +1,24 @@
+# Gradle & Build
+.gradle/
+build/
+app/build/
+.kotlin/
+
+# Local environment & keys
+local.properties
+*.jks
+*.keystore
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# OS & diagnostics
+.DS_Store
+Thumbs.db
+captures/
+*.hprof
+.externalNativeBuild/
+.cxx/
