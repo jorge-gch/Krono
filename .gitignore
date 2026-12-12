@@ -6,8 +6,10 @@ app/build/
 
 # Local environment & keys
 local.properties
+keystore.properties
 *.jks
 *.keystore
+*.p12
 
 # IDE
 .idea/
