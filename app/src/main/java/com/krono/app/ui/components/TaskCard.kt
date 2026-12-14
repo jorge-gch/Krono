@@ -1,10 +1,14 @@
 package com.krono.app.ui.components
 
+import androidx.compose.animation.animateColor
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +20,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -44,11 +50,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
@@ -108,15 +120,43 @@ fun TaskCard(
     var menuExpanded by remember { mutableStateOf(false) }
 
     val extendedColors = MaterialTheme.kronoColors
-    val cardContainerColor = if (extendedColors.isDark) {
+    val baseCardColor = if (extendedColors.isDark) {
         MaterialTheme.colorScheme.surfaceContainerLow
     } else {
         MaterialTheme.colorScheme.surfaceContainerLowest
     }
-    val borderColor = when {
-        isOverdue -> MaterialTheme.colorScheme.error.copy(alpha = 0.42f)
-        else -> MaterialTheme.colorScheme.outlineVariant
+    val targetCardColor = when {
+        isCompleted -> if (extendedColors.isDark) {
+            MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.8f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f)
+        }
+
+        isOverdue -> lerp(baseCardColor, MaterialTheme.colorScheme.errorContainer, 0.20f)
+        else -> baseCardColor
     }
+    val cardContainerColor by animateColorAsState(
+        targetValue = targetCardColor,
+        label = "taskCardContainer",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            isOverdue && !isCompleted -> MaterialTheme.colorScheme.error.copy(alpha = 0.42f)
+            isCompleted -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+            else -> MaterialTheme.colorScheme.outlineVariant
+        },
+        label = "taskCardBorder",
+    )
+    val accentPillColor by animateColorAsState(
+        targetValue = when {
+            isCompleted -> Color.Transparent
+            isOverdue -> MaterialTheme.colorScheme.error
+            task.priority == TaskPriority.URGENT || task.priority == TaskPriority.HIGH ->
+                task.priority.semanticColor()
+            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        },
+        label = "taskCardAccent",
+    )
 
     val accessibilitySummary = buildString {
         append(task.title)
@@ -184,13 +224,22 @@ fun TaskCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
-                    start = KronoSpacing.xs,
+                    start = KronoSpacing.sm,
                     end = KronoSpacing.xs,
                     top = KronoSpacing.sm,
                     bottom = KronoSpacing.sm,
                 ),
             verticalAlignment = Alignment.Top,
         ) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 10.dp)
+                    .width(3.dp)
+                    .height(28.dp)
+                    .clip(CircleShape)
+                    .background(accentPillColor),
+            )
+
             TaskCircularCheckbox(
                 checked = isCompleted,
                 priority = task.priority,
@@ -204,7 +253,9 @@ fun TaskCard(
             ) {
                 Text(
                     text = task.title,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontWeight = if (isCompleted) FontWeight.Medium else FontWeight.SemiBold,
+                    ),
                     color = if (isCompleted) {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     } else {
@@ -330,29 +381,43 @@ fun TaskCircularCheckbox(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val activeColor = if (checked) {
-        MaterialTheme.kronoColors.success
-    } else {
-        priority.semanticColor()
+    val haptic = LocalHapticFeedback.current
+    val successColor = MaterialTheme.kronoColors.success
+    val priorityColor = priority.semanticColor()
+    val transition = updateTransition(targetState = checked, label = "taskCheckbox")
+    val fillColor by transition.animateColor(label = "checkboxFill") { isChecked ->
+        if (isChecked) successColor else Color.Transparent
     }
-    val fillColor by animateColorAsState(
-        targetValue = if (checked) activeColor else Color.Transparent,
-        label = "checkboxFill",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = activeColor,
-        label = "checkboxBorder",
-    )
+    val borderColor by transition.animateColor(label = "checkboxBorder") { isChecked ->
+        if (isChecked) successColor else priorityColor
+    }
+    val checkScale by transition.animateFloat(
+        transitionSpec = {
+            spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium,
+            )
+        },
+        label = "checkboxScale",
+    ) { isChecked ->
+        if (isChecked) 1f else 0f
+    }
 
     Box(
         modifier = modifier
             .size(KronoSpacing.minTouchTarget)
             .clip(CircleShape)
-            .clickable(
+            .toggleable(
+                value = checked,
                 role = Role.Checkbox,
-                onClickLabel = if (checked) "Marcar como pendiente" else "Marcar como completada",
-                onClick = onClick,
-            ),
+                onValueChange = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onClick()
+                },
+            )
+            .semantics {
+                stateDescription = if (checked) "Completada" else "Pendiente"
+            },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -363,11 +428,16 @@ fun TaskCircularCheckbox(
                 .border(width = 2.dp, color = borderColor, shape = CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            if (checked) {
+            if (checkScale > 0.01f) {
                 Icon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier
+                        .size(16.dp)
+                        .graphicsLayer {
+                            scaleX = checkScale
+                            scaleY = checkScale
+                        },
                     tint = Color.White,
                 )
             }

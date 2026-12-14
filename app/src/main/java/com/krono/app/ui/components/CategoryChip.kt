@@ -1,5 +1,6 @@
 package com.krono.app.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -12,13 +13,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
@@ -39,23 +46,41 @@ fun CategoryChip(
     onClick: (() -> Unit)? = null,
 ) {
     val isDark = MaterialTheme.kronoColors.isDark
+    val isSelected = selected
     val dotColor = Color(colorHex)
-    val containerColor = if (selected) {
-        dotColor.copy(alpha = if (isDark) 0.34f else 0.22f)
-    } else {
-        KronoCategoryPalette.chipContainerColor(colorHex, isDark)
-    }
+    val containerColor by animateColorAsState(
+        targetValue = if (isSelected) {
+            dotColor.copy(alpha = if (isDark) 0.34f else 0.22f)
+        } else {
+            KronoCategoryPalette.chipContainerColor(colorHex, isDark)
+        },
+        label = "categoryChipContainer",
+    )
     val contentColor = KronoCategoryPalette.chipContentColor(colorHex, isDark)
-    val border = if (selected) {
-        BorderStroke(width = 1.5.dp, color = dotColor)
-    } else {
-        BorderStroke(width = 1.dp, color = dotColor.copy(alpha = if (isDark) 0.30f else 0.22f))
-    }
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) {
+            dotColor
+        } else {
+            dotColor.copy(alpha = if (isDark) 0.30f else 0.22f)
+        },
+        label = "categoryChipBorder",
+    )
+    val border = BorderStroke(
+        width = if (isSelected) 1.5.dp else 1.dp,
+        color = borderColor,
+    )
 
     if (onClick != null) {
         Surface(
             onClick = onClick,
-            modifier = modifier.heightIn(min = 36.dp),
+            modifier = modifier
+                .minimumInteractiveComponentSize()
+                .heightIn(min = 36.dp)
+                .semantics {
+                    role = Role.Checkbox
+                    this.selected = isSelected
+                    stateDescription = if (isSelected) "Seleccionada" else "No seleccionada"
+                },
             shape = MaterialTheme.shapes.small,
             color = containerColor,
             contentColor = contentColor,
