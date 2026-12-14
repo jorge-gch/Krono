@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -28,14 +30,22 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.krono.app.ui.components.CategoryIconMapper
 import com.krono.app.ui.theme.KronoCategoryPalette
@@ -54,6 +64,13 @@ fun CategoryFormDialog(
 ) {
     val isDark = MaterialTheme.kronoColors.isDark
     val selectedColor = Color(state.selectedColorHex)
+    val nameFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        if (!state.isEditMode && state.name.isEmpty()) {
+            runCatching { nameFocusRequester.requestFocus() }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -63,6 +80,7 @@ fun CategoryFormDialog(
             Text(
                 text = if (state.isEditMode) "Editar categoría" else "Nueva categoría",
                 style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() },
             )
         },
         text = {
@@ -80,8 +98,19 @@ fun CategoryFormDialog(
                     singleLine = true,
                     isError = state.nameError != null,
                     supportingText = state.nameError?.let { error -> { Text(error) } },
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (!state.isSaving) onSave()
+                        },
+                    ),
                     shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(nameFocusRequester),
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(KronoSpacing.sm)) {
@@ -89,6 +118,7 @@ fun CategoryFormDialog(
                         text = "Color identificativo",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics { heading() },
                     )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
@@ -96,6 +126,11 @@ fun CategoryFormDialog(
                     ) {
                         KronoCategoryPalette.options.forEach { option ->
                             val isSelected = option.argb == state.selectedColorHex
+                            val checkTint = if (option.color.luminance() > 0.45f) {
+                                Color(0xFF0F172A)
+                            } else {
+                                Color.White
+                            }
                             Box(
                                 modifier = Modifier
                                     .size(KronoSpacing.minTouchTarget)
@@ -133,7 +168,7 @@ fun CategoryFormDialog(
                                             imageVector = Icons.Rounded.Check,
                                             contentDescription = null,
                                             modifier = Modifier.size(18.dp),
-                                            tint = Color.White,
+                                            tint = checkTint,
                                         )
                                     }
                                 }
@@ -147,6 +182,7 @@ fun CategoryFormDialog(
                         text = "Icono",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics { heading() },
                     )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(KronoSpacing.xs),

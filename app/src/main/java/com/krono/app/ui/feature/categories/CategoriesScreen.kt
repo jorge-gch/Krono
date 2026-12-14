@@ -1,5 +1,10 @@
 package com.krono.app.ui.feature.categories
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -8,9 +13,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,6 +55,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -57,9 +70,11 @@ import com.krono.app.ui.components.KronoConfirmDialog
 import com.krono.app.ui.components.KronoEmptyView
 import com.krono.app.ui.components.KronoErrorView
 import com.krono.app.ui.components.KronoLoadingView
+import com.krono.app.ui.theme.KronoAdaptiveContainer
 import com.krono.app.ui.theme.KronoCategoryPalette
 import com.krono.app.ui.theme.KronoSpacing
 import com.krono.app.ui.theme.kronoColors
+import com.krono.app.ui.theme.kronoLayout
 
 @Composable
 fun CategoriesRoute(
@@ -101,18 +116,28 @@ fun CategoriesScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val layout = MaterialTheme.kronoLayout
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        contentWindowInsets = WindowInsets(0),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
+                scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                 ),
                 title = {
                     Text(
                         text = "Categorías",
                         style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.semantics { heading() },
                     )
                 },
                 navigationIcon = {
@@ -130,6 +155,7 @@ fun CategoriesScreen(
                 onClick = { onEvent(CategoriesUiEvent.OpenCreateDialog) },
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.navigationBarsPadding(),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
@@ -138,104 +164,126 @@ fun CategoriesScreen(
             }
         },
     ) { innerPadding ->
-        when {
-            uiState.isLoading -> {
-                KronoLoadingView(
-                    message = "Cargando categorías...",
-                    modifier = Modifier.padding(innerPadding),
-                )
-            }
+        KronoAdaptiveContainer(
+            maxWidth = layout.formMaxWidth,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding),
+        ) {
+            AnimatedContent(
+                targetState = uiState,
+                contentKey = { state ->
+                    when {
+                        state.isLoading -> "loading"
+                        state.errorMessage != null -> "error"
+                        state.isEmpty -> "empty"
+                        else -> "content"
+                    }
+                },
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(200)) togetherWith
+                        fadeOut(animationSpec = tween(150))
+                },
+                label = "categoriesContent",
+            ) { state ->
+                when {
+                    state.isLoading -> {
+                        KronoLoadingView(message = "Cargando categorías...")
+                    }
 
-            uiState.errorMessage != null -> {
-                KronoErrorView(
-                    title = "No se pudieron cargar las categorías",
-                    message = uiState.errorMessage,
-                    onRetry = { onEvent(CategoriesUiEvent.Retry) },
-                    modifier = Modifier.padding(innerPadding),
-                )
-            }
-
-            uiState.isEmpty -> {
-                KronoEmptyView(
-                    icon = Icons.Rounded.Category,
-                    title = "Sin categorías",
-                    subtitle = "Crea categorías personalizadas con colores e iconos para organizar tus tareas.",
-                    actionLabel = "Crear categoría",
-                    onAction = { onEvent(CategoriesUiEvent.OpenCreateDialog) },
-                    modifier = Modifier.padding(innerPadding),
-                )
-            }
-
-            else -> {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentPadding = PaddingValues(
-                        start = KronoSpacing.lg,
-                        end = KronoSpacing.lg,
-                        top = KronoSpacing.sm,
-                        bottom = 92.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
-                ) {
-                    item(key = "section_custom") {
-                        Text(
-                            text = "Personalizadas",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(vertical = KronoSpacing.xs),
+                    state.errorMessage != null -> {
+                        KronoErrorView(
+                            title = "No se pudieron cargar las categorías",
+                            message = state.errorMessage,
+                            onRetry = { onEvent(CategoriesUiEvent.Retry) },
                         )
                     }
 
-                    if (uiState.customCategories.isEmpty()) {
-                        item(key = "empty_custom_hint") {
-                            Surface(
-                                shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
+                    state.isEmpty -> {
+                        KronoEmptyView(
+                            icon = Icons.Rounded.Category,
+                            title = "Sin categorías",
+                            subtitle = "Crea categorías personalizadas con colores e iconos para organizar tus tareas.",
+                            actionLabel = "Crear categoría",
+                            onAction = { onEvent(CategoriesUiEvent.OpenCreateDialog) },
+                        )
+                    }
+
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = layout.horizontalMargin,
+                                end = layout.horizontalMargin,
+                                top = KronoSpacing.sm,
+                                bottom = navBarBottom + 92.dp,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
+                        ) {
+                            item(key = "section_custom") {
                                 Text(
-                                    text = "Todavía no creaste categorías personalizadas. Pulsa el botón + para agregar una.",
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    text = "Personalizadas",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .padding(vertical = KronoSpacing.xs)
+                                        .semantics { heading() },
+                                )
+                            }
+
+                            if (state.customCategories.isEmpty()) {
+                                item(key = "empty_custom_hint") {
+                                    Surface(
+                                        shape = MaterialTheme.shapes.medium,
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = "Todavía no creaste categorías personalizadas. Pulsa el botón + para agregar una.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(KronoSpacing.lg),
+                                        )
+                                    }
+                                }
+                            } else {
+                                items(
+                                    items = state.customCategories,
+                                    key = { "custom_${it.category.id}" },
+                                ) { item ->
+                                    CategoryRowCard(
+                                        item = item,
+                                        onEdit = { onEvent(CategoriesUiEvent.OpenEditDialog(item)) },
+                                        onDelete = { onEvent(CategoriesUiEvent.RequestDelete(item)) },
+                                    )
+                                }
+                            }
+
+                            item(key = "section_default") {
+                                Spacer(modifier = Modifier.height(KronoSpacing.md))
+                                Text(
+                                    text = "Predeterminadas",
+                                    style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(KronoSpacing.lg),
+                                    modifier = Modifier
+                                        .padding(vertical = KronoSpacing.xs)
+                                        .semantics { heading() },
+                                )
+                            }
+
+                            items(
+                                items = state.defaultCategories,
+                                key = { "default_${it.category.id}" },
+                            ) { item ->
+                                CategoryRowCard(
+                                    item = item,
+                                    onEdit = null,
+                                    onDelete = null,
                                 )
                             }
                         }
-                    } else {
-                        items(
-                            items = uiState.customCategories,
-                            key = { "custom_${it.category.id}" },
-                        ) { item ->
-                            CategoryRowCard(
-                                item = item,
-                                onEdit = { onEvent(CategoriesUiEvent.OpenEditDialog(item)) },
-                                onDelete = { onEvent(CategoriesUiEvent.RequestDelete(item)) },
-                            )
-                        }
-                    }
-
-                    item(key = "section_default") {
-                        Spacer(modifier = Modifier.height(KronoSpacing.md))
-                        Text(
-                            text = "Predeterminadas",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = KronoSpacing.xs),
-                        )
-                    }
-
-                    items(
-                        items = uiState.defaultCategories,
-                        key = { "default_${it.category.id}" },
-                    ) { item ->
-                        CategoryRowCard(
-                            item = item,
-                            onEdit = null,
-                            onDelete = null,
-                        )
                     }
                 }
             }

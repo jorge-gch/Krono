@@ -1,14 +1,22 @@
 package com.krono.app.ui.feature.statistics
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,8 +54,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,11 +76,14 @@ import com.krono.app.domain.model.WeeklyCompletionPoint
 import com.krono.app.ui.components.KronoEmptyView
 import com.krono.app.ui.components.KronoErrorView
 import com.krono.app.ui.components.KronoLoadingView
+import com.krono.app.ui.theme.KronoAdaptiveContainer
 import com.krono.app.ui.theme.KronoCategoryPalette
 import com.krono.app.ui.theme.KronoNumericTypography
 import com.krono.app.ui.theme.KronoSpacing
 import com.krono.app.ui.theme.KronoTheme
+import com.krono.app.ui.theme.KronoWindowWidthClass
 import com.krono.app.ui.theme.kronoColors
+import com.krono.app.ui.theme.kronoLayout
 import java.time.LocalDate
 import java.util.Locale
 
@@ -92,18 +107,29 @@ fun StatisticsScreen(
     onEvent: (StatisticsUiEvent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val layout = MaterialTheme.kronoLayout
+    val fontScale = LocalConfiguration.current.fontScale
+    val isLargeFont = fontScale >= 1.35f
+    val useTwoColumns = layout.widthClass == KronoWindowWidthClass.EXPANDED && !isLargeFont
+
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
+                scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                 ),
                 title = {
                     Text(
                         text = "Estadísticas",
                         style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.semantics { heading() },
                     )
                 },
                 actions = {
@@ -125,118 +151,213 @@ fun StatisticsScreen(
             )
         },
     ) { innerPadding ->
-        when {
-            uiState.isLoading && uiState.snapshot == null -> {
-                KronoLoadingView(
-                    message = "Calculando estadísticas...",
-                    modifier = Modifier.padding(innerPadding),
-                )
-            }
+        KronoAdaptiveContainer(
+            maxWidth = layout.contentMaxWidth,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding),
+        ) {
+            AnimatedContent(
+                targetState = uiState,
+                contentKey = { state ->
+                    when {
+                        state.isLoading && state.snapshot == null -> "loading"
+                        state.errorMessage != null && state.snapshot == null -> "error"
+                        state.isEmpty -> "empty"
+                        else -> "content"
+                    }
+                },
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(220)) togetherWith
+                        fadeOut(animationSpec = tween(160))
+                },
+                label = "statisticsContent",
+            ) { state ->
+                when {
+                    state.isLoading && state.snapshot == null -> {
+                        KronoLoadingView(message = "Calculando estadísticas...")
+                    }
 
-            uiState.errorMessage != null && uiState.snapshot == null -> {
-                KronoErrorView(
-                    title = "No se pudieron cargar las estadísticas",
-                    message = uiState.errorMessage,
-                    onRetry = { onEvent(StatisticsUiEvent.Retry) },
-                    modifier = Modifier.padding(innerPadding),
-                )
-            }
-
-            uiState.isEmpty -> {
-                KronoEmptyView(
-                    icon = Icons.Rounded.BarChart,
-                    title = "Aún no hay estadísticas",
-                    subtitle = "Crea o completa tus primeras tareas para seguir tu cumplimiento, racha diaria y actividad por categoría.",
-                    modifier = Modifier.padding(innerPadding),
-                )
-            }
-
-            else -> {
-                val snapshot = uiState.snapshot ?: return@Scaffold
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentPadding = PaddingValues(
-                        start = KronoSpacing.lg,
-                        end = KronoSpacing.lg,
-                        top = KronoSpacing.sm,
-                        bottom = KronoSpacing.xxl,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(KronoSpacing.md),
-                ) {
-                    item(key = "period_controls") {
-                        PeriodControlSection(
-                            selectedPeriod = uiState.selectedPeriod,
-                            periodStart = snapshot.periodStart,
-                            periodEnd = snapshot.periodEnd,
-                            isCurrentPeriod = uiState.isCurrentPeriod,
-                            canGoNext = uiState.canGoNext,
-                            onSelectPeriod = { onEvent(StatisticsUiEvent.SelectPeriod(it)) },
-                            onPreviousPeriod = { onEvent(StatisticsUiEvent.PreviousPeriod) },
-                            onNextPeriod = { onEvent(StatisticsUiEvent.NextPeriod) },
+                    state.errorMessage != null && state.snapshot == null -> {
+                        KronoErrorView(
+                            title = "No se pudieron cargar las estadísticas",
+                            message = state.errorMessage,
+                            onRetry = { onEvent(StatisticsUiEvent.Retry) },
                         )
                     }
 
-                    item(key = "compliance_card") {
-                        ComplianceOverviewCard(
-                            snapshot = snapshot,
-                            completionPercentLabel = uiState.completionPercentLabel,
+                    state.isEmpty -> {
+                        KronoEmptyView(
+                            icon = Icons.Rounded.BarChart,
+                            title = "Aún no hay estadísticas",
+                            subtitle = "Crea o completa tus primeras tareas para seguir tu cumplimiento, racha diaria y actividad por categoría.",
                         )
                     }
 
-                    item(key = "pending_vs_completed") {
-                        PendingVsCompletedCard(snapshot = snapshot)
-                    }
+                    else -> {
+                        val snapshot = state.snapshot ?: return@AnimatedContent
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = layout.horizontalMargin,
+                                end = layout.horizontalMargin,
+                                top = KronoSpacing.sm,
+                                bottom = KronoSpacing.xxl,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(KronoSpacing.md),
+                        ) {
+                            item(key = "period_controls") {
+                                PeriodControlSection(
+                                    selectedPeriod = state.selectedPeriod,
+                                    periodStart = snapshot.periodStart,
+                                    periodEnd = snapshot.periodEnd,
+                                    isCurrentPeriod = state.isCurrentPeriod,
+                                    canGoNext = state.canGoNext,
+                                    onSelectPeriod = { onEvent(StatisticsUiEvent.SelectPeriod(it)) },
+                                    onPreviousPeriod = { onEvent(StatisticsUiEvent.PreviousPeriod) },
+                                    onNextPeriod = { onEvent(StatisticsUiEvent.NextPeriod) },
+                                )
+                            }
 
-                    item(key = "streak_and_average") {
-                        StreakAndAverageRow(
-                            streakDays = snapshot.currentStreakDays,
-                            averagePerDay = snapshot.averageCompletedPerDay,
-                        )
-                    }
-
-                    item(key = "daily_chart") {
-                        StatisticsSectionCard(
-                            title = "Completadas por día",
-                            subtitle = if (uiState.selectedPeriod == StatisticsPeriod.WEEK) {
-                                "Distribución diaria de la semana"
+                            if (useTwoColumns) {
+                                item(key = "overview_row_expanded") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(IntrinsicSize.Max),
+                                        horizontalArrangement = Arrangement.spacedBy(KronoSpacing.md),
+                                    ) {
+                                        ComplianceOverviewCard(
+                                            snapshot = snapshot,
+                                            completionPercentLabel = state.completionPercentLabel,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight(),
+                                        )
+                                        PendingVsCompletedCard(
+                                            snapshot = snapshot,
+                                            isLargeFont = isLargeFont,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight(),
+                                        )
+                                    }
+                                }
                             } else {
-                                "Actividad diaria en bloque de 30 días"
-                            },
-                        ) {
-                            DailyCompletionsBarChart(
-                                points = snapshot.dailyCompletions,
-                                today = uiState.today,
-                                selectedIndex = uiState.selectedDayIndex,
-                                onSelectIndex = { idx ->
-                                    onEvent(StatisticsUiEvent.SelectDayPoint(idx))
-                                },
-                            )
-                        }
-                    }
+                                item(key = "compliance_card") {
+                                    ComplianceOverviewCard(
+                                        snapshot = snapshot,
+                                        completionPercentLabel = state.completionPercentLabel,
+                                    )
+                                }
 
-                    item(key = "weekly_chart") {
-                        StatisticsSectionCard(
-                            title = "Evolución semanal",
-                            subtitle = "Últimas ${snapshot.weeklyCompletions.size} semanas hasta el rango seleccionado",
-                        ) {
-                            WeeklyEvolutionChart(
-                                points = snapshot.weeklyCompletions,
-                                selectedIndex = uiState.selectedWeekIndex,
-                                onSelectIndex = { idx ->
-                                    onEvent(StatisticsUiEvent.SelectWeekPoint(idx))
-                                },
-                            )
-                        }
-                    }
+                                item(key = "pending_vs_completed") {
+                                    PendingVsCompletedCard(
+                                        snapshot = snapshot,
+                                        isLargeFont = isLargeFont,
+                                    )
+                                }
+                            }
 
-                    item(key = "category_activity") {
-                        StatisticsSectionCard(
-                            title = "Categorías con más actividad",
-                            subtitle = "Distribución acumulada entre tareas completadas y pendientes",
-                        ) {
-                            CategoryActivityList(categories = snapshot.categoryStats)
+                            item(key = "streak_and_average") {
+                                StreakAndAverageRow(
+                                    streakDays = snapshot.currentStreakDays,
+                                    averagePerDay = snapshot.averageCompletedPerDay,
+                                    isLargeFont = isLargeFont,
+                                )
+                            }
+
+                            if (useTwoColumns) {
+                                item(key = "charts_row_expanded") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(IntrinsicSize.Max),
+                                        horizontalArrangement = Arrangement.spacedBy(KronoSpacing.md),
+                                    ) {
+                                        StatisticsSectionCard(
+                                            title = "Completadas por día",
+                                            subtitle = if (state.selectedPeriod == StatisticsPeriod.WEEK) {
+                                                "Distribución diaria de la semana"
+                                            } else {
+                                                "Actividad diaria en bloque de 30 días"
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight(),
+                                        ) {
+                                            DailyCompletionsBarChart(
+                                                points = snapshot.dailyCompletions,
+                                                today = state.today,
+                                                selectedIndex = state.selectedDayIndex,
+                                                onSelectIndex = { idx ->
+                                                    onEvent(StatisticsUiEvent.SelectDayPoint(idx))
+                                                },
+                                            )
+                                        }
+                                        StatisticsSectionCard(
+                                            title = "Evolución semanal",
+                                            subtitle = "Últimas ${snapshot.weeklyCompletions.size} semanas hasta el rango seleccionado",
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight(),
+                                        ) {
+                                            WeeklyEvolutionChart(
+                                                points = snapshot.weeklyCompletions,
+                                                selectedIndex = state.selectedWeekIndex,
+                                                onSelectIndex = { idx ->
+                                                    onEvent(StatisticsUiEvent.SelectWeekPoint(idx))
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                item(key = "daily_chart") {
+                                    StatisticsSectionCard(
+                                        title = "Completadas por día",
+                                        subtitle = if (state.selectedPeriod == StatisticsPeriod.WEEK) {
+                                            "Distribución diaria de la semana"
+                                        } else {
+                                            "Actividad diaria en bloque de 30 días"
+                                        },
+                                    ) {
+                                        DailyCompletionsBarChart(
+                                            points = snapshot.dailyCompletions,
+                                            today = state.today,
+                                            selectedIndex = state.selectedDayIndex,
+                                            onSelectIndex = { idx ->
+                                                onEvent(StatisticsUiEvent.SelectDayPoint(idx))
+                                            },
+                                        )
+                                    }
+                                }
+
+                                item(key = "weekly_chart") {
+                                    StatisticsSectionCard(
+                                        title = "Evolución semanal",
+                                        subtitle = "Últimas ${snapshot.weeklyCompletions.size} semanas hasta el rango seleccionado",
+                                    ) {
+                                        WeeklyEvolutionChart(
+                                            points = snapshot.weeklyCompletions,
+                                            selectedIndex = state.selectedWeekIndex,
+                                            onSelectIndex = { idx ->
+                                                onEvent(StatisticsUiEvent.SelectWeekPoint(idx))
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+
+                            item(key = "category_activity") {
+                                StatisticsSectionCard(
+                                    title = "Categorías con más actividad",
+                                    subtitle = "Distribución acumulada entre tareas completadas y pendientes",
+                                ) {
+                                    CategoryActivityList(categories = snapshot.categoryStats)
+                                }
+                            }
                         }
                     }
                 }
@@ -332,6 +453,7 @@ private fun PeriodControlSection(
 private fun ComplianceOverviewCard(
     snapshot: StatisticsSnapshot,
     completionPercentLabel: String,
+    modifier: Modifier = Modifier,
 ) {
     val denominator = snapshot.completedInPeriod + snapshot.pendingDueInPeriod
     val accessibilityText = if (snapshot.completionRate == null) {
@@ -340,10 +462,32 @@ private fun ComplianceOverviewCard(
         "Cumplimiento: $completionPercentLabel. ${snapshot.completedInPeriod} completadas de $denominator tareas en este período."
     }
 
-    StatisticsCardSurface(
-        modifier = Modifier.semantics(mergeDescendants = true) {
-            contentDescription = accessibilityText
-        },
+    val extendedColors = MaterialTheme.kronoColors
+    val baseContainer = if (extendedColors.isDark) {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLowest
+    }
+    val heroContainer = if ((snapshot.completionRate ?: 0f) >= 0.75f) {
+        lerp(baseContainer, extendedColors.successContainer, 0.35f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val heroBorder = if ((snapshot.completionRate ?: 0f) >= 0.75f) {
+        extendedColors.success.copy(alpha = 0.35f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                contentDescription = accessibilityText
+            },
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = heroContainer),
+        border = BorderStroke(1.dp, heroBorder),
     ) {
         Row(
             modifier = Modifier
@@ -363,6 +507,7 @@ private fun ComplianceOverviewCard(
                     text = "Cumplimiento",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.semantics { heading() },
                 )
 
                 if (snapshot.completionRate == null) {
@@ -402,6 +547,8 @@ private fun ComplianceOverviewCard(
 @Composable
 private fun PendingVsCompletedCard(
     snapshot: StatisticsSnapshot,
+    modifier: Modifier = Modifier,
+    isLargeFont: Boolean = false,
 ) {
     val hasPeriodItems = snapshot.completedInPeriod + snapshot.pendingDueInPeriod > 0
     val barCompleted = if (hasPeriodItems) snapshot.completedInPeriod else snapshot.totalCompletedCount
@@ -415,6 +562,7 @@ private fun PendingVsCompletedCard(
     StatisticsSectionCard(
         title = "Pendientes vs Completadas",
         subtitle = comparisonScopeLabel,
+        modifier = modifier,
     ) {
         SegmentedStatusBar(
             completedCount = barCompleted,
@@ -423,38 +571,82 @@ private fun PendingVsCompletedCard(
 
         Spacer(modifier = Modifier.height(KronoSpacing.md))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
-        ) {
-            StatusMetricColumn(
-                label = "Completadas",
-                value = snapshot.completedInPeriod,
-                sublabel = "Total: ${snapshot.totalCompletedCount}",
-                dotColor = MaterialTheme.kronoColors.success,
-                valueColor = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            StatusMetricColumn(
-                label = "Pendientes",
-                value = snapshot.pendingDueInPeriod,
-                sublabel = "Activas: ${snapshot.totalPendingCount}",
-                dotColor = MaterialTheme.colorScheme.primary,
-                valueColor = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            StatusMetricColumn(
-                label = "Vencidas",
-                value = snapshot.overdueCount,
-                sublabel = "Pendientes hoy",
-                dotColor = MaterialTheme.colorScheme.error,
-                valueColor = if (snapshot.overdueCount > 0) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-                modifier = Modifier.weight(1f),
-            )
+        if (isLargeFont) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
+            ) {
+                StatusMetricColumn(
+                    label = "Completadas",
+                    value = snapshot.completedInPeriod,
+                    sublabel = "Total: ${snapshot.totalCompletedCount}",
+                    dotColor = MaterialTheme.kronoColors.success,
+                    valueColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                StatusMetricColumn(
+                    label = "Pendientes",
+                    value = snapshot.pendingDueInPeriod,
+                    sublabel = "Activas: ${snapshot.totalPendingCount}",
+                    dotColor = MaterialTheme.colorScheme.primary,
+                    valueColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                StatusMetricColumn(
+                    label = "Vencidas",
+                    value = snapshot.overdueCount,
+                    sublabel = "Pendientes hoy",
+                    dotColor = MaterialTheme.colorScheme.error,
+                    valueColor = if (snapshot.overdueCount > 0) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
+            ) {
+                StatusMetricColumn(
+                    label = "Completadas",
+                    value = snapshot.completedInPeriod,
+                    sublabel = "Total: ${snapshot.totalCompletedCount}",
+                    dotColor = MaterialTheme.kronoColors.success,
+                    valueColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                )
+                StatusMetricColumn(
+                    label = "Pendientes",
+                    value = snapshot.pendingDueInPeriod,
+                    sublabel = "Activas: ${snapshot.totalPendingCount}",
+                    dotColor = MaterialTheme.colorScheme.primary,
+                    valueColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                )
+                StatusMetricColumn(
+                    label = "Vencidas",
+                    value = snapshot.overdueCount,
+                    sublabel = "Pendientes hoy",
+                    dotColor = MaterialTheme.colorScheme.error,
+                    valueColor = if (snapshot.overdueCount > 0) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                )
+            }
         }
     }
 }
@@ -490,7 +682,7 @@ private fun StatusMetricColumn(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -503,7 +695,7 @@ private fun StatusMetricColumn(
             text = sublabel,
             style = KronoNumericTypography.chartAxis,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -513,32 +705,65 @@ private fun StatusMetricColumn(
 private fun StreakAndAverageRow(
     streakDays: Int,
     averagePerDay: Float,
+    isLargeFont: Boolean = false,
 ) {
     val streakUnit = if (streakDays == 1) "día" else "días"
     val formattedAverage = String.format(Locale("es", "ES"), "%.1f", averagePerDay)
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(KronoSpacing.md),
-    ) {
-        MiniKpiCard(
-            icon = Icons.Rounded.LocalFireDepartment,
-            iconTint = MaterialTheme.kronoColors.warning,
-            iconContainer = MaterialTheme.kronoColors.warningContainer,
-            title = "Racha actual",
-            value = "$streakDays $streakUnit",
-            subtitle = if (streakDays > 0) "Días seguidos completando" else "Completa una tarea hoy",
-            modifier = Modifier.weight(1f),
-        )
-        MiniKpiCard(
-            icon = Icons.AutoMirrored.Rounded.TrendingUp,
-            iconTint = MaterialTheme.colorScheme.primary,
-            iconContainer = MaterialTheme.colorScheme.primaryContainer,
-            title = "Promedio diario",
-            value = formattedAverage,
-            subtitle = "Completadas por día",
-            modifier = Modifier.weight(1f),
-        )
+    if (isLargeFont) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(KronoSpacing.md),
+        ) {
+            MiniKpiCard(
+                icon = Icons.Rounded.LocalFireDepartment,
+                iconTint = MaterialTheme.kronoColors.warning,
+                iconContainer = MaterialTheme.kronoColors.warningContainer,
+                title = "Racha actual",
+                value = "$streakDays $streakUnit",
+                subtitle = if (streakDays > 0) "Días seguidos completando" else "Completa una tarea hoy",
+                modifier = Modifier.fillMaxWidth(),
+            )
+            MiniKpiCard(
+                icon = Icons.AutoMirrored.Rounded.TrendingUp,
+                iconTint = MaterialTheme.colorScheme.primary,
+                iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                title = "Promedio diario",
+                value = formattedAverage,
+                subtitle = "Completadas por día",
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(KronoSpacing.md),
+        ) {
+            MiniKpiCard(
+                icon = Icons.Rounded.LocalFireDepartment,
+                iconTint = MaterialTheme.kronoColors.warning,
+                iconContainer = MaterialTheme.kronoColors.warningContainer,
+                title = "Racha actual",
+                value = "$streakDays $streakUnit",
+                subtitle = if (streakDays > 0) "Días seguidos completando" else "Completa una tarea hoy",
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            )
+            MiniKpiCard(
+                icon = Icons.AutoMirrored.Rounded.TrendingUp,
+                iconTint = MaterialTheme.colorScheme.primary,
+                iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                title = "Promedio diario",
+                value = formattedAverage,
+                subtitle = "Completadas por día",
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            )
+        }
     }
 }
 
@@ -616,6 +841,7 @@ private fun StatisticsSectionCard(
                 text = title,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() },
             )
             Text(
                 text = subtitle,

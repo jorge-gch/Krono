@@ -1,10 +1,13 @@
 package com.krono.app.ui.feature.statistics
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,11 +29,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -43,8 +49,17 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -238,6 +253,8 @@ fun DailyCompletionsBarChart(
     )
     val textMeasurer = rememberTextMeasurer()
 
+    var isFocused by remember { mutableStateOf(false) }
+
     val accessibilitySummary = buildString {
         append("Gráfica diaria de tareas completadas. Total en el período: $totalInChart. ")
         if (selectedPoint != null) {
@@ -257,11 +274,97 @@ fun DailyCompletionsBarChart(
             append("Sin tareas completadas en estos días.")
         }
     }
+    val chartActions = buildList {
+        add(
+            CustomAccessibilityAction(label = "Día anterior") {
+                val nextIndex = if (selectedIndex == null) {
+                    points.lastIndex
+                } else {
+                    (selectedIndex - 1).coerceAtLeast(0)
+                }
+                currentOnSelect(nextIndex)
+                true
+            },
+        )
+        add(
+            CustomAccessibilityAction(label = "Día siguiente") {
+                val nextIndex = if (selectedIndex == null) {
+                    0
+                } else {
+                    (selectedIndex + 1).coerceAtMost(points.lastIndex)
+                }
+                currentOnSelect(nextIndex)
+                true
+            },
+        )
+        if (selectedIndex != null) {
+            add(
+                CustomAccessibilityAction(label = "Quitar selección") {
+                    currentOnSelect(null)
+                    true
+                },
+            )
+        }
+    }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .semantics { contentDescription = accessibilitySummary },
+            .onFocusChanged { isFocused = it.isFocused }
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyUp) {
+                    when (event.key) {
+                        Key.DirectionLeft -> {
+                            val nextIndex = if (selectedIndex == null) {
+                                points.lastIndex
+                            } else {
+                                (selectedIndex - 1).coerceAtLeast(0)
+                            }
+                            currentOnSelect(nextIndex)
+                            true
+                        }
+
+                        Key.DirectionRight -> {
+                            val nextIndex = if (selectedIndex == null) {
+                                0
+                            } else {
+                                (selectedIndex + 1).coerceAtMost(points.lastIndex)
+                            }
+                            currentOnSelect(nextIndex)
+                            true
+                        }
+
+                        Key.Escape -> {
+                            if (selectedIndex != null) {
+                                currentOnSelect(null)
+                                true
+                            } else {
+                                false
+                            }
+                        }
+
+                        else -> false
+                    }
+                } else {
+                    false
+                }
+            }
+            .then(
+                if (isFocused) {
+                    Modifier.border(
+                        width = 1.5.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = MaterialTheme.shapes.small,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .semantics {
+                contentDescription = accessibilitySummary
+                customActions = chartActions
+            },
         verticalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
     ) {
         SelectedPointBanner(
@@ -495,6 +598,8 @@ fun WeeklyEvolutionChart(
     )
     val textMeasurer = rememberTextMeasurer()
 
+    var isFocused by remember { mutableStateOf(false) }
+
     val accessibilitySummary = buildString {
         append("Evolución semanal de las últimas ${points.size} semanas. ")
         if (selectedPoint != null) {
@@ -510,11 +615,97 @@ fun WeeklyEvolutionChart(
             )
         }
     }
+    val chartActions = buildList {
+        add(
+            CustomAccessibilityAction(label = "Semana anterior") {
+                val nextIndex = if (selectedIndex == null) {
+                    points.lastIndex
+                } else {
+                    (selectedIndex - 1).coerceAtLeast(0)
+                }
+                currentOnSelect(nextIndex)
+                true
+            },
+        )
+        add(
+            CustomAccessibilityAction(label = "Semana siguiente") {
+                val nextIndex = if (selectedIndex == null) {
+                    0
+                } else {
+                    (selectedIndex + 1).coerceAtMost(points.lastIndex)
+                }
+                currentOnSelect(nextIndex)
+                true
+            },
+        )
+        if (selectedIndex != null) {
+            add(
+                CustomAccessibilityAction(label = "Quitar selección") {
+                    currentOnSelect(null)
+                    true
+                },
+            )
+        }
+    }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .semantics { contentDescription = accessibilitySummary },
+            .onFocusChanged { isFocused = it.isFocused }
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyUp) {
+                    when (event.key) {
+                        Key.DirectionLeft -> {
+                            val nextIndex = if (selectedIndex == null) {
+                                points.lastIndex
+                            } else {
+                                (selectedIndex - 1).coerceAtLeast(0)
+                            }
+                            currentOnSelect(nextIndex)
+                            true
+                        }
+
+                        Key.DirectionRight -> {
+                            val nextIndex = if (selectedIndex == null) {
+                                0
+                            } else {
+                                (selectedIndex + 1).coerceAtMost(points.lastIndex)
+                            }
+                            currentOnSelect(nextIndex)
+                            true
+                        }
+
+                        Key.Escape -> {
+                            if (selectedIndex != null) {
+                                currentOnSelect(null)
+                                true
+                            } else {
+                                false
+                            }
+                        }
+
+                        else -> false
+                    }
+                } else {
+                    false
+                }
+            }
+            .then(
+                if (isFocused) {
+                    Modifier.border(
+                        width = 1.5.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = MaterialTheme.shapes.small,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .semantics {
+                contentDescription = accessibilitySummary
+                customActions = chartActions
+            },
         verticalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
     ) {
         SelectedPointBanner(
@@ -853,23 +1044,36 @@ private fun SelectedPointBanner(
     text: String,
     isHighlighted: Boolean,
 ) {
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = if (isHighlighted) {
+    val containerColor by animateColorAsState(
+        targetValue = if (isHighlighted) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
             MaterialTheme.colorScheme.surfaceContainer
         },
-        modifier = Modifier.fillMaxWidth(),
+        label = "selectedPointBannerBg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (isHighlighted) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        label = "selectedPointBannerFg",
+    )
+
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = containerColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics {
+                liveRegion = LiveRegionMode.Polite
+            },
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelMedium,
-            color = if (isHighlighted) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
+            color = contentColor,
             modifier = Modifier.padding(
                 horizontal = KronoSpacing.md,
                 vertical = KronoSpacing.xs + 2.dp,

@@ -7,6 +7,11 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +22,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -82,8 +89,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -110,10 +120,12 @@ import com.krono.app.notifications.channel.NotificationChannelManager
 import com.krono.app.ui.components.KronoConfirmDialog
 import com.krono.app.ui.components.KronoErrorView
 import com.krono.app.ui.components.KronoLoadingView
+import com.krono.app.ui.theme.KronoAdaptiveContainer
 import com.krono.app.ui.theme.KronoNumericTypography
 import com.krono.app.ui.theme.KronoSpacing
 import com.krono.app.ui.theme.KronoTheme
 import com.krono.app.ui.theme.kronoColors
+import com.krono.app.ui.theme.kronoLayout
 import java.io.ByteArrayOutputStream
 import java.time.DayOfWeek
 import java.time.Instant
@@ -247,486 +259,511 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val supportsAndroid12Features = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val layout = MaterialTheme.kronoLayout
 
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets(0),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
+                scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                 ),
                 title = {
                     Text(
                         text = "Configuración",
                         style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.semantics { heading() },
                     )
                 },
             )
         },
     ) { innerPadding ->
-        when {
-            uiState.isLoading -> {
-                KronoLoadingView(
-                    message = "Cargando configuración...",
-                    modifier = Modifier.padding(innerPadding),
-                )
-            }
-
-            uiState.errorMessage != null -> {
-                KronoErrorView(
-                    title = "No se pudo cargar la configuración",
-                    message = uiState.errorMessage,
-                    onRetry = { onEvent(SettingsUiEvent.Retry) },
-                    modifier = Modifier.padding(innerPadding),
-                )
-            }
-
-            else -> {
-                val preferences = uiState.preferences
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentPadding = PaddingValues(
-                        start = KronoSpacing.lg,
-                        end = KronoSpacing.lg,
-                        top = KronoSpacing.sm,
-                        bottom = KronoSpacing.xxl,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(KronoSpacing.md),
-                ) {
-                    if (uiState.isBusy) {
-                        item(key = "busy_indicator") {
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+        KronoAdaptiveContainer(
+            maxWidth = layout.formMaxWidth,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding),
+        ) {
+            AnimatedContent(
+                targetState = uiState,
+                contentKey = { state ->
+                    when {
+                        state.isLoading -> "loading"
+                        state.errorMessage != null -> "error"
+                        else -> "content"
+                    }
+                },
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(200)) togetherWith
+                        fadeOut(animationSpec = tween(150))
+                },
+                label = "settingsContent",
+            ) { state ->
+                when {
+                    state.isLoading -> {
+                        KronoLoadingView(message = "Cargando configuración...")
                     }
 
-                    // 1. Personalización
-                    item(key = "section_personalization") {
-                        SettingsSectionHeader(title = "Personalización")
-                        Spacer(modifier = Modifier.height(KronoSpacing.xs))
-                        SettingsCardSurface {
-                            SettingsClickableRow(
-                                icon = Icons.Rounded.Person,
-                                title = "Nombre para saludo",
-                                subtitle = preferences.userDisplayName.ifBlank {
-                                    "Sin configurar · Saludo general en Inicio"
-                                },
-                                onClick = { onEvent(SettingsUiEvent.OpenEditDisplayName) },
-                            )
-                        }
+                    state.errorMessage != null -> {
+                        KronoErrorView(
+                            title = "No se pudo cargar la configuración",
+                            message = state.errorMessage,
+                            onRetry = { onEvent(SettingsUiEvent.Retry) },
+                        )
                     }
 
-                    // 2. Apariencia
-                    item(key = "section_appearance") {
-                        SettingsSectionHeader(title = "Apariencia")
-                        Spacer(modifier = Modifier.height(KronoSpacing.xs))
-                        SettingsCardSurface {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(KronoSpacing.lg),
-                                verticalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Palette,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                    Text(
-                                        text = "Tema de la aplicación",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                    else -> {
+                        val preferences = state.preferences
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = layout.horizontalMargin,
+                                end = layout.horizontalMargin,
+                                top = KronoSpacing.sm,
+                                bottom = KronoSpacing.xxl,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(KronoSpacing.md),
+                        ) {
+                            if (state.isBusy) {
+                                item(key = "busy_indicator") {
+                                    LinearProgressIndicator(
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
+                            }
 
-                                val modes = ThemeMode.entries
-                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                    modes.forEachIndexed { index, mode ->
-                                        SegmentedButton(
-                                            selected = preferences.themeMode == mode,
-                                            onClick = { onEvent(SettingsUiEvent.UpdateThemeMode(mode)) },
-                                            shape = SegmentedButtonDefaults.itemShape(
-                                                index = index,
-                                                count = modes.size,
-                                            ),
-                                            label = {
-                                                Text(
-                                                    text = mode.toSpanishLabel(),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
+                            // 1. Personalización
+                            item(key = "section_personalization") {
+                                SettingsSectionHeader(title = "Personalización")
+                                Spacer(modifier = Modifier.height(KronoSpacing.xs))
+                                SettingsCardSurface {
+                                    SettingsClickableRow(
+                                        icon = Icons.Rounded.Person,
+                                        title = "Nombre para saludo",
+                                        subtitle = preferences.userDisplayName.ifBlank {
+                                            "Sin configurar · Saludo general en Inicio"
+                                        },
+                                        onClick = { onEvent(SettingsUiEvent.OpenEditDisplayName) },
+                                    )
+                                }
+                            }
+
+                            // 2. Apariencia
+                            item(key = "section_appearance") {
+                                SettingsSectionHeader(title = "Apariencia")
+                                Spacer(modifier = Modifier.height(KronoSpacing.xs))
+                                SettingsCardSurface {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(KronoSpacing.lg),
+                                        verticalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Palette,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                            Text(
+                                                text = "Tema de la aplicación",
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        }
+
+                                        val modes = ThemeMode.entries
+                                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                            modes.forEachIndexed { index, mode ->
+                                                SegmentedButton(
+                                                    selected = preferences.themeMode == mode,
+                                                    onClick = { onEvent(SettingsUiEvent.UpdateThemeMode(mode)) },
+                                                    shape = SegmentedButtonDefaults.itemShape(
+                                                        index = index,
+                                                        count = modes.size,
+                                                    ),
+                                                    label = {
+                                                        Text(
+                                                            text = mode.toSpanishLabel(),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    },
                                                 )
+                                            }
+                                        }
+                                    }
+
+                                    if (supportsAndroid12Features) {
+                                        SettingsDivider()
+                                        SettingsSwitchRow(
+                                            icon = Icons.Rounded.Palette,
+                                            title = "Colores dinámicos",
+                                            subtitle = "Adapta la paleta principal al fondo de pantalla (Material You)",
+                                            checked = preferences.useDynamicColor,
+                                            onCheckedChange = {
+                                                onEvent(SettingsUiEvent.UpdateUseDynamicColor(it))
                                             },
                                         )
                                     }
                                 }
                             }
 
-                            if (supportsAndroid12Features) {
-                                SettingsDivider()
-                                SettingsSwitchRow(
-                                    icon = Icons.Rounded.Palette,
-                                    title = "Colores dinámicos",
-                                    subtitle = "Adapta la paleta principal al fondo de pantalla (Material You)",
-                                    checked = preferences.useDynamicColor,
-                                    onCheckedChange = {
-                                        onEvent(SettingsUiEvent.UpdateUseDynamicColor(it))
-                                    },
-                                )
-                            }
-                        }
-                    }
-
-                    // 3. Notificaciones y recordatorios
-                    item(key = "section_notifications") {
-                        SettingsSectionHeader(title = "Notificaciones y recordatorios")
-                        Spacer(modifier = Modifier.height(KronoSpacing.xs))
-                        Column(verticalArrangement = Arrangement.spacedBy(KronoSpacing.sm)) {
-                            SettingsCardSurface {
-                                SettingsSwitchRow(
-                                    icon = if (preferences.notificationsEnabled) {
-                                        Icons.Rounded.NotificationsActive
-                                    } else {
-                                        Icons.Rounded.NotificationsOff
-                                    },
-                                    title = "Activar notificaciones",
-                                    subtitle = if (preferences.notificationsEnabled) {
-                                        "Los recordatorios programados se entregarán normalmente"
-                                    } else {
-                                        "Los avisos automáticos están pausados en Krono"
-                                    },
-                                    checked = preferences.notificationsEnabled,
-                                    onCheckedChange = {
-                                        onEvent(SettingsUiEvent.UpdateNotificationsEnabled(it))
-                                    },
-                                )
-
-                                SettingsDivider()
-
-                                SettingsSubsectionLabel(text = "Estado de permisos en este dispositivo")
-
-                                PermissionStatusRow(
-                                    icon = if (uiState.systemPermissions.notificationsGranted) {
-                                        Icons.Rounded.Notifications
-                                    } else {
-                                        Icons.Rounded.NotificationsOff
-                                    },
-                                    title = "Permiso de notificaciones",
-                                    subtitle = if (uiState.systemPermissions.notificationsGranted) {
-                                        "Notificaciones habilitadas en el sistema"
-                                    } else {
-                                        "Bloqueadas en ajustes de Android · Toca para activar"
-                                    },
-                                    isHealthy = uiState.systemPermissions.notificationsGranted,
-                                    badgeLabel = if (uiState.systemPermissions.notificationsGranted) {
-                                        "Activo"
-                                    } else {
-                                        "Inactivo"
-                                    },
-                                    onClick = onOpenAppNotificationSettings,
-                                )
-
-                                if (supportsAndroid12Features) {
-                                    SettingsDivider()
-                                    PermissionStatusRow(
-                                        icon = Icons.Rounded.Alarm,
-                                        title = "Alarmas y recordatorios exactos",
-                                        subtitle = if (uiState.systemPermissions.canScheduleExactAlarms) {
-                                            "Permiso concedido para disparar avisos al minuto exacto"
-                                        } else {
-                                            "Modo aproximado activo · Toca para permitir alarmas exactas"
-                                        },
-                                        isHealthy = uiState.systemPermissions.canScheduleExactAlarms,
-                                        badgeLabel = if (uiState.systemPermissions.canScheduleExactAlarms) {
-                                            "Exacto"
-                                        } else {
-                                            "Aproximado"
-                                        },
-                                        onClick = onOpenExactAlarmSettings,
-                                    )
-                                }
-
-                                SettingsDivider()
-                                val batteryOk = uiState.systemPermissions.isIgnoringBatteryOptimizations
-                                PermissionStatusRow(
-                                    icon = if (batteryOk) {
-                                        Icons.Rounded.BatteryChargingFull
-                                    } else {
-                                        Icons.Rounded.BatteryAlert
-                                    },
-                                    title = "Optimización de batería",
-                                    subtitle = if (batteryOk) {
-                                        "Krono no tiene restricciones de energía en segundo plano"
-                                    } else {
-                                        "El ahorro agresivo puede retrasar alarmas en segundo plano. Toca para configurar."
-                                    },
-                                    isHealthy = batteryOk,
-                                    badgeLabel = if (batteryOk) "Óptimo" else "Revisar",
-                                    onClick = onOpenBatteryOptimizationSettings,
-                                )
-                            }
-
-                            SettingsCardSurface {
-                                SettingsClickableRow(
-                                    icon = Icons.Rounded.AccessTime,
-                                    title = "Horario habitual de recordatorios",
-                                    subtitle = "Hora base para tareas sin hora fija: ${
-                                        DateTimeFormatters.formatTime(preferences.defaultReminderTime)
-                                    }",
-                                    trailingBadge = DateTimeFormatters.formatTime(preferences.defaultReminderTime),
-                                    onClick = { onEvent(SettingsUiEvent.OpenDefaultReminderTimePicker) },
-                                )
-
-                                SettingsDivider()
-
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(KronoSpacing.lg),
-                                    verticalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
-                                ) {
-                                    Text(
-                                        text = "Avisos predeterminados al crear tareas",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = "Se seleccionan automáticamente al asignar fecha a una nueva tarea",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
-                                        verticalArrangement = Arrangement.spacedBy(KronoSpacing.xs),
-                                    ) {
-                                        FilterChip(
-                                            selected = 0 in preferences.defaultReminderOffsetsMinutes,
-                                            onClick = {
-                                                onEvent(SettingsUiEvent.ToggleDefaultReminderOffset(0))
+                            // 3. Notificaciones y recordatorios
+                            item(key = "section_notifications") {
+                                SettingsSectionHeader(title = "Notificaciones y recordatorios")
+                                Spacer(modifier = Modifier.height(KronoSpacing.xs))
+                                Column(verticalArrangement = Arrangement.spacedBy(KronoSpacing.sm)) {
+                                    SettingsCardSurface {
+                                        SettingsSwitchRow(
+                                            icon = if (preferences.notificationsEnabled) {
+                                                Icons.Rounded.NotificationsActive
+                                            } else {
+                                                Icons.Rounded.NotificationsOff
                                             },
-                                            label = { Text("En la hora") },
+                                            title = "Activar notificaciones",
+                                            subtitle = if (preferences.notificationsEnabled) {
+                                                "Los recordatorios programados se entregarán normalmente"
+                                            } else {
+                                                "Los avisos automáticos están pausados en Krono"
+                                            },
+                                            checked = preferences.notificationsEnabled,
+                                            onCheckedChange = {
+                                                onEvent(SettingsUiEvent.UpdateNotificationsEnabled(it))
+                                            },
                                         )
-                                        TaskReminder.PRESET_BEFORE_OFFSETS.forEach { offset ->
-                                            FilterChip(
-                                                selected = offset in preferences.defaultReminderOffsetsMinutes,
-                                                onClick = {
-                                                    onEvent(
-                                                        SettingsUiEvent.ToggleDefaultReminderOffset(offset),
-                                                    )
+
+                                        SettingsDivider()
+
+                                        SettingsSubsectionLabel(text = "Estado de permisos en este dispositivo")
+
+                                        PermissionStatusRow(
+                                            icon = if (state.systemPermissions.notificationsGranted) {
+                                                Icons.Rounded.Notifications
+                                            } else {
+                                                Icons.Rounded.NotificationsOff
+                                            },
+                                            title = "Permiso de notificaciones",
+                                            subtitle = if (state.systemPermissions.notificationsGranted) {
+                                                "Notificaciones habilitadas en el sistema"
+                                            } else {
+                                                "Bloqueadas en ajustes de Android · Toca para activar"
+                                            },
+                                            isHealthy = state.systemPermissions.notificationsGranted,
+                                            badgeLabel = if (state.systemPermissions.notificationsGranted) {
+                                                "Activo"
+                                            } else {
+                                                "Inactivo"
+                                            },
+                                            onClick = onOpenAppNotificationSettings,
+                                        )
+
+                                        if (supportsAndroid12Features) {
+                                            SettingsDivider()
+                                            PermissionStatusRow(
+                                                icon = Icons.Rounded.Alarm,
+                                                title = "Alarmas y recordatorios exactos",
+                                                subtitle = if (state.systemPermissions.canScheduleExactAlarms) {
+                                                    "Permiso concedido para disparar avisos al minuto exacto"
+                                                } else {
+                                                    "Modo aproximado activo · Toca para permitir alarmas exactas"
                                                 },
-                                                label = { Text(formatShortOffsetLabel(offset)) },
+                                                isHealthy = state.systemPermissions.canScheduleExactAlarms,
+                                                badgeLabel = if (state.systemPermissions.canScheduleExactAlarms) {
+                                                    "Exacto"
+                                                } else {
+                                                    "Aproximado"
+                                                },
+                                                onClick = onOpenExactAlarmSettings,
                                             )
+                                        }
+
+                                        SettingsDivider()
+                                        val batteryOk = state.systemPermissions.isIgnoringBatteryOptimizations
+                                        PermissionStatusRow(
+                                            icon = if (batteryOk) {
+                                                Icons.Rounded.BatteryChargingFull
+                                            } else {
+                                                Icons.Rounded.BatteryAlert
+                                            },
+                                            title = "Optimización de batería",
+                                            subtitle = if (batteryOk) {
+                                                "Krono no tiene restricciones de energía en segundo plano"
+                                            } else {
+                                                "El ahorro agresivo puede retrasar alarmas en segundo plano. Toca para configurar."
+                                            },
+                                            isHealthy = batteryOk,
+                                            badgeLabel = if (batteryOk) "Óptimo" else "Revisar",
+                                            onClick = onOpenBatteryOptimizationSettings,
+                                        )
+                                    }
+
+                                    SettingsCardSurface {
+                                        SettingsClickableRow(
+                                            icon = Icons.Rounded.AccessTime,
+                                            title = "Horario habitual de recordatorios",
+                                            subtitle = "Hora base para tareas sin hora fija: ${
+                                                DateTimeFormatters.formatTime(preferences.defaultReminderTime)
+                                            }",
+                                            trailingBadge = DateTimeFormatters.formatTime(preferences.defaultReminderTime),
+                                            onClick = { onEvent(SettingsUiEvent.OpenDefaultReminderTimePicker) },
+                                        )
+
+                                        SettingsDivider()
+
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(KronoSpacing.lg),
+                                            verticalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
+                                        ) {
+                                            Text(
+                                                text = "Avisos predeterminados al crear tareas",
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = "Se seleccionan automáticamente al asignar fecha a una nueva tarea",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
+                                                verticalArrangement = Arrangement.spacedBy(KronoSpacing.xs),
+                                            ) {
+                                                FilterChip(
+                                                    selected = 0 in preferences.defaultReminderOffsetsMinutes,
+                                                    onClick = {
+                                                        onEvent(SettingsUiEvent.ToggleDefaultReminderOffset(0))
+                                                    },
+                                                    label = { Text("En la hora") },
+                                                )
+                                                TaskReminder.PRESET_BEFORE_OFFSETS.forEach { offset ->
+                                                    FilterChip(
+                                                        selected = offset in preferences.defaultReminderOffsetsMinutes,
+                                                        onClick = {
+                                                            onEvent(
+                                                                SettingsUiEvent.ToggleDefaultReminderOffset(offset),
+                                                            )
+                                                        },
+                                                        label = { Text(formatShortOffsetLabel(offset)) },
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        SettingsDivider()
+
+                                        SettingsSwitchRow(
+                                            icon = Icons.Rounded.Notifications,
+                                            title = "Avisos de tareas vencidas",
+                                            subtitle = "Notifica cuando una tarea supera su fecha y hora límite",
+                                            checked = preferences.overdueNotificationsEnabled,
+                                            onCheckedChange = {
+                                                onEvent(SettingsUiEvent.UpdateOverdueNotificationsEnabled(it))
+                                            },
+                                        )
+
+                                        SettingsDivider()
+
+                                        SettingsClickableRow(
+                                            icon = Icons.Rounded.Timer,
+                                            title = "Minutos de gracia tras vencer",
+                                            subtitle = "Tiempo adicional tras la hora límite antes del aviso de vencida",
+                                            trailingBadge = "${preferences.overdueGraceMinutes} min",
+                                            enabled = preferences.overdueNotificationsEnabled,
+                                            onClick = { onEvent(SettingsUiEvent.OpenOverdueGracePicker) },
+                                        )
+
+                                        SettingsDivider()
+
+                                        SettingsClickableRow(
+                                            icon = Icons.Rounded.Snooze,
+                                            title = "Duración al posponer",
+                                            subtitle = "Tiempo usado por el botón rápido en notificaciones y hojas",
+                                            trailingBadge = "${preferences.defaultSnoozeMinutes} min",
+                                            onClick = { onEvent(SettingsUiEvent.OpenSnoozePicker) },
+                                        )
+
+                                        SettingsDivider()
+
+                                        SettingsSwitchRow(
+                                            icon = Icons.Rounded.Repeat,
+                                            title = "Persistencia automática en Urgente",
+                                            subtitle = "Activa recordatorios repetidos al crear tareas con prioridad Urgente",
+                                            checked = preferences.autoPersistentForUrgent,
+                                            onCheckedChange = {
+                                                onEvent(SettingsUiEvent.UpdateAutoPersistentForUrgent(it))
+                                            },
+                                        )
+
+                                        SettingsDivider()
+
+                                        SettingsClickableRow(
+                                            icon = Icons.Rounded.Repeat,
+                                            title = "Intervalo de repetición persistente",
+                                            subtitle = "Frecuencia entre avisos repetidos",
+                                            trailingBadge = "${preferences.persistentRepeatIntervalMinutes} min",
+                                            onClick = { onEvent(SettingsUiEvent.OpenRepeatIntervalPicker) },
+                                        )
+
+                                        SettingsDivider()
+
+                                        SettingsClickableRow(
+                                            icon = Icons.Rounded.Repeat,
+                                            title = "Tope de repeticiones",
+                                            subtitle = "Máximo de avisos consecutivos por recordatorio persistente",
+                                            trailingBadge = "${preferences.persistentMaxRepeats}",
+                                            onClick = { onEvent(SettingsUiEvent.OpenMaxRepeatsPicker) },
+                                        )
+                                    }
+
+                                    if (state.channels.isNotEmpty()) {
+                                        SettingsCardSurface {
+                                            SettingsSubsectionLabel(text = "Canales de sonido y vibración (Android)")
+                                            state.channels.forEachIndexed { index, channel ->
+                                                if (index > 0) SettingsDivider()
+                                                NotificationChannelRow(
+                                                    channel = channel,
+                                                    onClick = { onOpenChannelSettings(channel.channelId) },
+                                                )
+                                            }
                                         }
                                     }
                                 }
-
-                                SettingsDivider()
-
-                                SettingsSwitchRow(
-                                    icon = Icons.Rounded.Notifications,
-                                    title = "Avisos de tareas vencidas",
-                                    subtitle = "Notifica cuando una tarea supera su fecha y hora límite",
-                                    checked = preferences.overdueNotificationsEnabled,
-                                    onCheckedChange = {
-                                        onEvent(SettingsUiEvent.UpdateOverdueNotificationsEnabled(it))
-                                    },
-                                )
-
-                                SettingsDivider()
-
-                                SettingsClickableRow(
-                                    icon = Icons.Rounded.Timer,
-                                    title = "Minutos de gracia tras vencer",
-                                    subtitle = "Tiempo adicional tras la hora límite antes del aviso de vencida",
-                                    trailingBadge = "${preferences.overdueGraceMinutes} min",
-                                    enabled = preferences.overdueNotificationsEnabled,
-                                    onClick = { onEvent(SettingsUiEvent.OpenOverdueGracePicker) },
-                                )
-
-                                SettingsDivider()
-
-                                SettingsClickableRow(
-                                    icon = Icons.Rounded.Snooze,
-                                    title = "Duración al posponer",
-                                    subtitle = "Tiempo usado por el botón rápido en notificaciones y hojas",
-                                    trailingBadge = "${preferences.defaultSnoozeMinutes} min",
-                                    onClick = { onEvent(SettingsUiEvent.OpenSnoozePicker) },
-                                )
-
-                                SettingsDivider()
-
-                                SettingsSwitchRow(
-                                    icon = Icons.Rounded.Repeat,
-                                    title = "Persistencia automática en Urgente",
-                                    subtitle = "Activa recordatorios repetidos al crear tareas con prioridad Urgente",
-                                    checked = preferences.autoPersistentForUrgent,
-                                    onCheckedChange = {
-                                        onEvent(SettingsUiEvent.UpdateAutoPersistentForUrgent(it))
-                                    },
-                                )
-
-                                SettingsDivider()
-
-                                SettingsClickableRow(
-                                    icon = Icons.Rounded.Repeat,
-                                    title = "Intervalo de repetición persistente",
-                                    subtitle = "Frecuencia entre avisos repetidos",
-                                    trailingBadge = "${preferences.persistentRepeatIntervalMinutes} min",
-                                    onClick = { onEvent(SettingsUiEvent.OpenRepeatIntervalPicker) },
-                                )
-
-                                SettingsDivider()
-
-                                SettingsClickableRow(
-                                    icon = Icons.Rounded.Repeat,
-                                    title = "Tope de repeticiones",
-                                    subtitle = "Máximo de avisos consecutivos por recordatorio persistente",
-                                    trailingBadge = "${preferences.persistentMaxRepeats}",
-                                    onClick = { onEvent(SettingsUiEvent.OpenMaxRepeatsPicker) },
-                                )
                             }
 
-                            if (uiState.channels.isNotEmpty()) {
+                            // 4. Organización
+                            item(key = "section_organization") {
+                                SettingsSectionHeader(title = "Organización")
+                                Spacer(modifier = Modifier.height(KronoSpacing.xs))
                                 SettingsCardSurface {
-                                    SettingsSubsectionLabel(text = "Canales de sonido y vibración (Android)")
-                                    uiState.channels.forEachIndexed { index, channel ->
-                                        if (index > 0) SettingsDivider()
-                                        NotificationChannelRow(
-                                            channel = channel,
-                                            onClick = { onOpenChannelSettings(channel.channelId) },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // 4. Organización
-                    item(key = "section_organization") {
-                        SettingsSectionHeader(title = "Organización")
-                        Spacer(modifier = Modifier.height(KronoSpacing.xs))
-                        SettingsCardSurface {
-                            SettingsClickableRow(
-                                icon = Icons.Rounded.Category,
-                                title = "Gestionar categorías",
-                                subtitle = "Crea, edita o elimina categorías personalizadas",
-                                onClick = onManageCategories,
-                            )
-
-                            SettingsDivider()
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(KronoSpacing.lg),
-                                verticalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CalendarToday,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp),
+                                    SettingsClickableRow(
+                                        icon = Icons.Rounded.Category,
+                                        title = "Gestionar categorías",
+                                        subtitle = "Crea, edita o elimina categorías personalizadas",
+                                        onClick = onManageCategories,
                                     )
-                                    Text(
-                                        text = "Primer día de la semana",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
 
-                                val supportedDays = UserPreferences.SUPPORTED_FIRST_DAYS_OF_WEEK
-                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                    supportedDays.forEachIndexed { index, day ->
-                                        SegmentedButton(
-                                            selected = preferences.firstDayOfWeek == day,
-                                            onClick = { onEvent(SettingsUiEvent.UpdateFirstDayOfWeek(day)) },
-                                            shape = SegmentedButtonDefaults.itemShape(
-                                                index = index,
-                                                count = supportedDays.size,
-                                            ),
-                                            label = {
-                                                Text(
-                                                    text = day.toSpanishLabel(),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
+                                    SettingsDivider()
+
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(KronoSpacing.lg),
+                                        verticalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CalendarToday,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                            Text(
+                                                text = "Primer día de la semana",
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        }
+
+                                        val supportedDays = UserPreferences.SUPPORTED_FIRST_DAYS_OF_WEEK
+                                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                            supportedDays.forEachIndexed { index, day ->
+                                                SegmentedButton(
+                                                    selected = preferences.firstDayOfWeek == day,
+                                                    onClick = { onEvent(SettingsUiEvent.UpdateFirstDayOfWeek(day)) },
+                                                    shape = SegmentedButtonDefaults.itemShape(
+                                                        index = index,
+                                                        count = supportedDays.size,
+                                                    ),
+                                                    label = {
+                                                        Text(
+                                                            text = day.toSpanishLabel(),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    },
                                                 )
-                                            },
-                                        )
+                                            }
+                                        }
                                     }
                                 }
                             }
-                        }
-                    }
 
-                    // 5. Datos locales
-                    item(key = "section_local_data") {
-                        SettingsSectionHeader(title = "Datos locales")
-                        Spacer(modifier = Modifier.height(KronoSpacing.xs))
-                        SettingsCardSurface {
-                            val lastBackupSubtitle = if (preferences.lastBackupEpochMillis > 0L) {
-                                "Último respaldo: ${
-                                    formatBackupTimestamp(preferences.lastBackupEpochMillis, uiState.zoneId)
-                                }"
-                            } else {
-                                "Guarda una copia completa en JSON (tareas, categorías y ajustes)"
+                            // 5. Datos locales
+                            item(key = "section_local_data") {
+                                SettingsSectionHeader(title = "Datos locales")
+                                Spacer(modifier = Modifier.height(KronoSpacing.xs))
+                                SettingsCardSurface {
+                                    val lastBackupSubtitle = if (preferences.lastBackupEpochMillis > 0L) {
+                                        "Último respaldo: ${
+                                            formatBackupTimestamp(preferences.lastBackupEpochMillis, state.zoneId)
+                                        }"
+                                    } else {
+                                        "Guarda una copia completa en JSON (tareas, categorías y ajustes)"
+                                    }
+
+                                    SettingsClickableRow(
+                                        icon = Icons.Rounded.Download,
+                                        title = "Exportar datos (JSON)",
+                                        subtitle = lastBackupSubtitle,
+                                        enabled = !state.isBusy,
+                                        onClick = { onEvent(SettingsUiEvent.RequestExportBackup) },
+                                    )
+
+                                    SettingsDivider()
+
+                                    SettingsClickableRow(
+                                        icon = Icons.Rounded.UploadFile,
+                                        title = "Importar datos (JSON)",
+                                        subtitle = "Restaura un respaldo JSON reemplazando los datos actuales",
+                                        enabled = !state.isBusy,
+                                        onClick = { onEvent(SettingsUiEvent.RequestImportBackup) },
+                                    )
+
+                                    SettingsDivider()
+
+                                    SettingsClickableRow(
+                                        icon = Icons.Rounded.DeleteOutline,
+                                        title = "Eliminar todos los datos",
+                                        subtitle = "Borra tareas, historial, recordatorios, categorías personalizadas y ajustes",
+                                        titleColor = MaterialTheme.colorScheme.error,
+                                        iconTint = MaterialTheme.colorScheme.error,
+                                        enabled = !state.isBusy,
+                                        showChevron = false,
+                                        onClick = { onEvent(SettingsUiEvent.RequestClearAllData) },
+                                    )
+                                }
                             }
 
-                            SettingsClickableRow(
-                                icon = Icons.Rounded.Download,
-                                title = "Exportar datos (JSON)",
-                                subtitle = lastBackupSubtitle,
-                                enabled = !uiState.isBusy,
-                                onClick = { onEvent(SettingsUiEvent.RequestExportBackup) },
-                            )
-
-                            SettingsDivider()
-
-                            SettingsClickableRow(
-                                icon = Icons.Rounded.UploadFile,
-                                title = "Importar datos (JSON)",
-                                subtitle = "Restaura un respaldo JSON reemplazando los datos actuales",
-                                enabled = !uiState.isBusy,
-                                onClick = { onEvent(SettingsUiEvent.RequestImportBackup) },
-                            )
-
-                            SettingsDivider()
-
-                            SettingsClickableRow(
-                                icon = Icons.Rounded.DeleteOutline,
-                                title = "Eliminar todos los datos",
-                                subtitle = "Borra tareas, historial, recordatorios, categorías personalizadas y ajustes",
-                                titleColor = MaterialTheme.colorScheme.error,
-                                iconTint = MaterialTheme.colorScheme.error,
-                                enabled = !uiState.isBusy,
-                                showChevron = false,
-                                onClick = { onEvent(SettingsUiEvent.RequestClearAllData) },
-                            )
+                            item(key = "app_footer") {
+                                Text(
+                                    text = "Krono · v${BuildConfig.VERSION_NAME} · Almacenamiento 100% local",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = KronoSpacing.sm),
+                                )
+                            }
                         }
-                    }
-
-                    item(key = "app_footer") {
-                        Text(
-                            text = "Krono · v${BuildConfig.VERSION_NAME} · Almacenamiento 100% local",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = KronoSpacing.sm),
-                        )
                     }
                 }
             }
@@ -981,7 +1018,9 @@ private fun SettingsSectionHeader(title: String) {
         text = title,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(horizontal = KronoSpacing.xs),
+        modifier = Modifier
+            .padding(horizontal = KronoSpacing.xs)
+            .semantics { heading() },
     )
 }
 
@@ -991,12 +1030,14 @@ private fun SettingsSubsectionLabel(text: String) {
         text = text,
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(
-            start = KronoSpacing.lg,
-            end = KronoSpacing.lg,
-            top = KronoSpacing.md,
-            bottom = KronoSpacing.xs,
-        ),
+        modifier = Modifier
+            .padding(
+                start = KronoSpacing.lg,
+                end = KronoSpacing.lg,
+                top = KronoSpacing.md,
+                bottom = KronoSpacing.xs,
+            )
+            .semantics { heading() },
     )
 }
 
@@ -1007,16 +1048,16 @@ private fun SettingsCardSurface(
 ) {
     val isDark = MaterialTheme.kronoColors.isDark
     val containerColor = if (isDark) {
-        MaterialTheme.colorScheme.surfaceContainerLow
+        MaterialTheme.colorScheme.surfaceContainer
     } else {
-        MaterialTheme.colorScheme.surfaceContainerLowest
+        MaterialTheme.colorScheme.surfaceContainerLow
     }
 
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = containerColor),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             content()
@@ -1114,9 +1155,10 @@ private fun SettingsSwitchRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = KronoSpacing.minTouchTarget)
-            .clickable(
+            .toggleable(
+                value = checked,
                 role = Role.Switch,
-                onClick = { onCheckedChange(!checked) },
+                onValueChange = onCheckedChange,
             )
             .padding(horizontal = KronoSpacing.lg, vertical = KronoSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
@@ -1150,7 +1192,7 @@ private fun SettingsSwitchRow(
         Spacer(modifier = Modifier.width(KronoSpacing.sm))
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = null,
         )
     }
 }
@@ -1241,6 +1283,7 @@ private fun NotificationChannelRow(
             .fillMaxWidth()
             .heightIn(min = KronoSpacing.minTouchTarget)
             .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) {}
             .padding(horizontal = KronoSpacing.lg, vertical = KronoSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1275,7 +1318,7 @@ private fun NotificationChannelRow(
         Spacer(modifier = Modifier.width(KronoSpacing.sm))
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = "Configurar canal ${channel.name}",
+            contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
