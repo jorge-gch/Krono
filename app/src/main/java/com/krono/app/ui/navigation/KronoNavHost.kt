@@ -12,6 +12,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -22,12 +26,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.app.ActivityCompat
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.compose.dialog
 import androidx.navigation.navDeepLink
 import com.krono.app.ui.components.KronoConfirmDialog
 import com.krono.app.ui.feature.calendar.CalendarRoute as CalendarScreenRoute
@@ -62,10 +64,10 @@ fun KronoNavHost(
         navController = navController,
         startDestination = DashboardRoute,
         modifier = modifier,
-        enterTransition = { fadeIn(animationSpec = tween(durationMillis = 180)) },
-        exitTransition = { fadeOut(animationSpec = tween(durationMillis = 150)) },
-        popEnterTransition = { fadeIn(animationSpec = tween(durationMillis = 180)) },
-        popExitTransition = { fadeOut(animationSpec = tween(durationMillis = 150)) },
+        enterTransition = { fadeIn(animationSpec = tween(durationMillis = 200)) },
+        exitTransition = { fadeOut(animationSpec = tween(durationMillis = 160)) },
+        popEnterTransition = { fadeIn(animationSpec = tween(durationMillis = 200)) },
+        popExitTransition = { fadeOut(animationSpec = tween(durationMillis = 160)) },
     ) {
         composable<DashboardRoute> {
             DashboardScreenRoute(
@@ -137,6 +139,20 @@ fun KronoNavHost(
             deepLinks = listOf(
                 navDeepLink<TaskDetailRoute>(basePath = "krono://task"),
             ),
+            enterTransition = {
+                slideInHorizontally(animationSpec = tween(durationMillis = 240)) { it / 5 } +
+                    fadeIn(animationSpec = tween(durationMillis = 200))
+            },
+            exitTransition = {
+                fadeOut(animationSpec = tween(durationMillis = 160))
+            },
+            popEnterTransition = {
+                fadeIn(animationSpec = tween(durationMillis = 200))
+            },
+            popExitTransition = {
+                slideOutHorizontally(animationSpec = tween(durationMillis = 200)) { it / 5 } +
+                    fadeOut(animationSpec = tween(durationMillis = 150))
+            },
         ) {
             TaskDetailScreenRoute(
                 onNavigateBack = { navController.popBackStack() },
@@ -146,20 +162,43 @@ fun KronoNavHost(
             )
         }
 
-        composable<CategoriesRoute> {
+        composable<CategoriesRoute>(
+            enterTransition = {
+                slideInHorizontally(animationSpec = tween(durationMillis = 240)) { it / 5 } +
+                    fadeIn(animationSpec = tween(durationMillis = 200))
+            },
+            exitTransition = {
+                fadeOut(animationSpec = tween(durationMillis = 160))
+            },
+            popEnterTransition = {
+                fadeIn(animationSpec = tween(durationMillis = 200))
+            },
+            popExitTransition = {
+                slideOutHorizontally(animationSpec = tween(durationMillis = 200)) { it / 5 } +
+                    fadeOut(animationSpec = tween(durationMillis = 150))
+            },
+        ) {
             CategoriesScreenRoute(
                 onNavigateBack = { navController.popBackStack() },
             )
         }
 
-        dialog<TaskEditorRoute>(
+        composable<TaskEditorRoute>(
             typeMap = TaskEditorTypeMap,
-            dialogProperties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false,
-                dismissOnBackPress = false,
-                dismissOnClickOutside = false,
-            ),
+            enterTransition = {
+                slideInVertically(animationSpec = tween(durationMillis = 220)) { it / 3 } +
+                    fadeIn(animationSpec = tween(durationMillis = 180))
+            },
+            exitTransition = {
+                fadeOut(animationSpec = tween(durationMillis = 150))
+            },
+            popEnterTransition = {
+                fadeIn(animationSpec = tween(durationMillis = 180))
+            },
+            popExitTransition = {
+                slideOutVertically(animationSpec = tween(durationMillis = 200)) { it / 3 } +
+                    fadeOut(animationSpec = tween(durationMillis = 150))
+            },
         ) {
             TaskEditorDialogRoute(
                 onSaved = { _, requestNotificationPermission ->

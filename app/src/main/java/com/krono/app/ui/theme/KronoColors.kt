@@ -133,9 +133,9 @@ object KronoCategoryPalette {
     fun chipContentColor(argb: Long, darkTheme: Boolean): Color {
         val base = Color(argb)
         return if (darkTheme) {
-            lerp(base, Color.White, 0.35f)
+            lerp(base, Color.White, 0.50f)
         } else {
-            lerp(base, Color(0xFF0F172A), 0.30f)
+            lerp(base, Color(0xFF0F172A), 0.48f)
         }
     }
 }

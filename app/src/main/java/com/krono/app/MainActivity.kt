@@ -2,19 +2,27 @@ package com.krono.app
 
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -38,10 +46,12 @@ import com.krono.app.domain.usecase.settings.UpdatePreferencesUseCase
 import com.krono.app.ui.navigation.DeepLinkHandler
 import com.krono.app.ui.navigation.KronoBottomBar
 import com.krono.app.ui.navigation.KronoNavHost
+import com.krono.app.ui.navigation.KronoNavigationRail
 import com.krono.app.ui.navigation.KronoTopLevelDestination
 import com.krono.app.ui.navigation.TaskFilterNavigator
 import com.krono.app.ui.navigation.shouldShowKronoBottomBar
 import com.krono.app.ui.theme.KronoTheme
+import com.krono.app.ui.theme.kronoLayout
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.launch
@@ -86,6 +96,9 @@ class MainActivity : ComponentActivity() {
                         darkScrim = Color.TRANSPARENT,
                     ) { darkTheme },
                 )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isNavigationBarContrastEnforced = false
+                }
                 onDispose {}
             }
 
@@ -139,60 +152,88 @@ class MainActivity : ComponentActivity() {
                     onDispose { removeOnNewIntentListener(listener) }
                 }
 
+                val useNavigationRail = MaterialTheme.kronoLayout.useNavigationRail
+                val onSelectDestination: (KronoTopLevelDestination) -> Unit = { destination ->
+                    DeepLinkHandler.navigateToTopLevelTab(
+                        navController = navController,
+                        route = destination.route,
+                    )
+                }
+                val onReselectDestination: (KronoTopLevelDestination) -> Unit = { destination ->
+                    when (destination) {
+                        KronoTopLevelDestination.DASHBOARD -> {
+                            scope.launch { dashboardListState.animateScrollToItem(0) }
+                        }
+
+                        KronoTopLevelDestination.CALENDAR -> {
+                            calendarJumpToTodaySignal += 1
+                        }
+
+                        KronoTopLevelDestination.TASKS -> {
+                            scope.launch { tasksListState.animateScrollToItem(0) }
+                        }
+
+                        KronoTopLevelDestination.STATISTICS,
+                        KronoTopLevelDestination.SETTINGS,
+                        -> Unit
+                    }
+                }
+
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     contentWindowInsets = WindowInsets(0),
                     bottomBar = {
-                        AnimatedVisibility(
-                            visible = showBottomBar,
-                            enter = slideInVertically { it },
-                            exit = slideOutVertically { it },
-                        ) {
-                            KronoBottomBar(
-                                currentDestination = currentDestination,
-                                previousDestination = previousDestination,
-                                onSelectDestination = { destination ->
-                                    DeepLinkHandler.navigateToTopLevelTab(
-                                        navController = navController,
-                                        route = destination.route,
-                                    )
-                                },
-                                onReselectDestination = { destination ->
-                                    when (destination) {
-                                        KronoTopLevelDestination.DASHBOARD -> {
-                                            scope.launch { dashboardListState.animateScrollToItem(0) }
-                                        }
-
-                                        KronoTopLevelDestination.CALENDAR -> {
-                                            calendarJumpToTodaySignal += 1
-                                        }
-
-                                        KronoTopLevelDestination.TASKS -> {
-                                            scope.launch { tasksListState.animateScrollToItem(0) }
-                                        }
-
-                                        KronoTopLevelDestination.STATISTICS,
-                                        KronoTopLevelDestination.SETTINGS,
-                                        -> Unit
-                                    }
-                                },
-                            )
+                        if (!useNavigationRail) {
+                            AnimatedVisibility(
+                                visible = showBottomBar,
+                                enter = slideInVertically { it },
+                                exit = slideOutVertically { it },
+                            ) {
+                                KronoBottomBar(
+                                    currentDestination = currentDestination,
+                                    previousDestination = previousDestination,
+                                    onSelectDestination = onSelectDestination,
+                                    onReselectDestination = onReselectDestination,
+                                )
+                            }
                         }
                     },
                 ) { innerPadding ->
-                    KronoNavHost(
-                        navController = navController,
-                        dashboardListState = dashboardListState,
-                        tasksListState = tasksListState,
-                        calendarJumpToTodaySignal = calendarJumpToTodaySignal,
-                        notificationPermissionAskedOnce = preferences.notificationPermissionAskedOnce,
-                        onMarkNotificationPermissionAsked = {
-                            scope.launch {
-                                updatePreferencesUseCase.markNotificationPermissionAsked()
-                            }
-                        },
-                        modifier = Modifier.padding(innerPadding),
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                            .consumeWindowInsets(innerPadding),
+                    ) {
+                        AnimatedVisibility(
+                            visible = useNavigationRail && showBottomBar,
+                            enter = slideInHorizontally { -it } + fadeIn(),
+                            exit = slideOutHorizontally { -it } + fadeOut(),
+                        ) {
+                            KronoNavigationRail(
+                                currentDestination = currentDestination,
+                                previousDestination = previousDestination,
+                                onSelectDestination = onSelectDestination,
+                                onReselectDestination = onReselectDestination,
+                            )
+                        }
+
+                        KronoNavHost(
+                            navController = navController,
+                            dashboardListState = dashboardListState,
+                            tasksListState = tasksListState,
+                            calendarJumpToTodaySignal = calendarJumpToTodaySignal,
+                            notificationPermissionAskedOnce = preferences.notificationPermissionAskedOnce,
+                            onMarkNotificationPermissionAsked = {
+                                scope.launch {
+                                    updatePreferencesUseCase.markNotificationPermissionAsked()
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize(),
+                        )
+                    }
                 }
             }
         }

@@ -36,8 +36,12 @@ fun KronoTheme(
     } else {
         LightKronoExtendedColors
     }
+    val windowLayout = rememberKronoWindowLayoutInfo()
 
-    CompositionLocalProvider(LocalKronoColors provides extendedColors) {
+    CompositionLocalProvider(
+        LocalKronoColors provides extendedColors,
+        LocalKronoWindowLayout provides windowLayout,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = KronoTypography,
