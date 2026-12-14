@@ -2,31 +2,32 @@ package com.krono.app.ui.feature.tasks
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessTime
@@ -49,11 +50,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -64,9 +70,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -85,17 +98,16 @@ import com.krono.app.ui.components.semanticContainerColor
 import com.krono.app.ui.components.semanticOnContainerColor
 import com.krono.app.ui.components.toIcon
 import com.krono.app.ui.components.toSpanishLabel
-import com.krono.app.ui.theme.KronoBottomSheetShape
+import com.krono.app.ui.theme.KronoAdaptiveContainer
 import com.krono.app.ui.theme.KronoSpacing
+import com.krono.app.ui.theme.kronoLayout
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneOffset
 
 /**
- * Single-window bottom sheet host intended to be mounted inside a Navigation `dialog<TaskEditorRoute>`
- * with `DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)`.
- * Deliberately avoids nesting `ModalBottomSheet` inside a `dialog` to prevent double scrim and
- * Android 15 IME / predictive-back regressions.
+ * Full-screen modal task editor mounted inside `composable<TaskEditorRoute>` so IME insets,
+ * vertical scrolling, edge-to-edge bars, and predictive back behave reliably across Android versions.
  */
 @Composable
 fun TaskEditorDialogRoute(
@@ -105,6 +117,7 @@ fun TaskEditorDialogRoute(
     viewModel: TaskEditorViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     LaunchedEffect(viewModel, lifecycleOwner) {
@@ -116,7 +129,9 @@ fun TaskEditorDialogRoute(
                     }
 
                     TaskEditorUiEffect.Dismissed -> onDismiss()
-                    is TaskEditorUiEffect.ShowError -> Unit
+                    is TaskEditorUiEffect.ShowError -> {
+                        snackbarHostState.showSnackbar(effect.message)
+                    }
                 }
             }
         }
@@ -124,6 +139,7 @@ fun TaskEditorDialogRoute(
 
     TaskEditorSheet(
         uiState = uiState,
+        snackbarHostState = snackbarHostState,
         onEvent = viewModel::onEvent,
         onManageCategories = onManageCategories,
     )
@@ -136,11 +152,15 @@ fun TaskEditorSheet(
     onEvent: (TaskEditorUiEvent) -> Unit,
     onManageCategories: () -> Unit,
     modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     val titleFocusRequester = remember { FocusRequester() }
+    val descriptionFocusRequester = remember { FocusRequester() }
     val scrollState = rememberScrollState()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val layout = MaterialTheme.kronoLayout
 
     BackHandler(enabled = !uiState.isSaving) {
         onEvent(TaskEditorUiEvent.RequestClose)
@@ -152,63 +172,24 @@ fun TaskEditorSheet(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        // Single controlled scrim behind the sheet surface
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = { onEvent(TaskEditorUiEvent.RequestClose) },
-                ),
-        )
-
-        Surface(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(top = KronoSpacing.xl)
-                .imePadding(),
-            shape = KronoBottomSheetShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            tonalElevation = 2.dp,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding(),
-            ) {
-                // Visual drag handle
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = KronoSpacing.md, bottom = KronoSpacing.xs),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 36.dp, height = 4.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.outlineVariant),
-                    )
-                }
-
-                // Header
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = KronoSpacing.lg, end = KronoSpacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+    Scaffold(
+        modifier = modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentWindowInsets = WindowInsets(0),
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                scrollBehavior = scrollBehavior,
+                title = {
                     Text(
                         text = if (uiState.isEditMode) "Editar tarea" else "Nueva tarea",
                         style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.semantics { heading() },
                     )
+                },
+                navigationIcon = {
                     IconButton(
                         onClick = { onEvent(TaskEditorUiEvent.RequestClose) },
                         enabled = !uiState.isSaving,
@@ -218,63 +199,154 @@ fun TaskEditorSheet(
                             contentDescription = "Cerrar formulario",
                         )
                     }
-                }
-
-                if (uiState.isLoading) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(220.dp),
-                    ) {
-                        KronoLoadingView(message = "Cargando tarea...")
+                },
+                actions = {
+                    if (!uiState.isLoading) {
+                        TextButton(
+                            onClick = { onEvent(TaskEditorUiEvent.Save) },
+                            enabled = !uiState.isSaving,
+                            modifier = Modifier.heightIn(min = KronoSpacing.minTouchTarget),
+                        ) {
+                            Text("Guardar")
+                        }
                     }
-                } else {
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
+            )
+        },
+        bottomBar = {
+            if (!uiState.isLoading) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tonalElevation = 2.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Column(
                         modifier = Modifier
-                            .weight(1f, fill = false)
-                            .verticalScroll(scrollState)
-                            .padding(horizontal = KronoSpacing.lg),
-                        verticalArrangement = Arrangement.spacedBy(KronoSpacing.lg),
+                            .fillMaxWidth()
+                            .windowInsetsPadding(
+                                WindowInsets.navigationBars.union(WindowInsets.ime),
+                            ),
                     ) {
-                        // Title & Description
-                        Column(verticalArrangement = Arrangement.spacedBy(KronoSpacing.sm)) {
-                            OutlinedTextField(
-                                value = uiState.title,
-                                onValueChange = { onEvent(TaskEditorUiEvent.TitleChanged(it)) },
-                                label = { Text("Título *") },
-                                placeholder = { Text("¿Qué necesitas hacer?") },
-                                isError = uiState.titleError != null,
-                                supportingText = {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text(uiState.titleError.orEmpty())
-                                        Text("${uiState.title.length}/${Task.MAX_TITLE_LENGTH}")
-                                    }
-                                },
-                                maxLines = 2,
-                                shape = MaterialTheme.shapes.small,
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        KronoAdaptiveContainer(maxWidth = layout.formMaxWidth) {
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .focusRequester(titleFocusRequester),
-                            )
-
-                            OutlinedTextField(
-                                value = uiState.description,
-                                onValueChange = { onEvent(TaskEditorUiEvent.DescriptionChanged(it)) },
-                                label = { Text("Descripción (opcional)") },
-                                placeholder = { Text("Añade notas o detalles clave...") },
-                                isError = uiState.descriptionError != null,
-                                supportingText = uiState.descriptionError?.let { error ->
-                                    { Text(error) }
-                                },
-                                minLines = 2,
-                                maxLines = 4,
-                                shape = MaterialTheme.shapes.small,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                                    .padding(
+                                        horizontal = layout.horizontalMargin,
+                                        vertical = KronoSpacing.md,
+                                    ),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                TextButton(
+                                    onClick = { onEvent(TaskEditorUiEvent.RequestClose) },
+                                    enabled = !uiState.isSaving,
+                                    modifier = Modifier.heightIn(min = KronoSpacing.minTouchTarget),
+                                ) {
+                                    Text("Cancelar")
+                                }
+                                Spacer(modifier = Modifier.width(KronoSpacing.sm))
+                                Button(
+                                    onClick = { onEvent(TaskEditorUiEvent.Save) },
+                                    enabled = !uiState.isSaving,
+                                    modifier = Modifier.heightIn(min = KronoSpacing.minTouchTarget),
+                                ) {
+                                    if (uiState.isSaving) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                        )
+                                        Spacer(modifier = Modifier.width(KronoSpacing.sm))
+                                    }
+                                    Text(if (uiState.isEditMode) "Guardar cambios" else "Guardar tarea")
+                                }
+                            }
                         }
+                    }
+                }
+            }
+        },
+    ) { innerPadding ->
+        KronoAdaptiveContainer(
+            maxWidth = layout.formMaxWidth,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding),
+        ) {
+            if (uiState.isLoading) {
+                KronoLoadingView(
+                    message = "Cargando tarea...",
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .padding(
+                            horizontal = layout.horizontalMargin,
+                            vertical = KronoSpacing.md,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(KronoSpacing.lg),
+                ) {
+                    // Title & Description
+                    Column(verticalArrangement = Arrangement.spacedBy(KronoSpacing.sm)) {
+                        OutlinedTextField(
+                            value = uiState.title,
+                            onValueChange = { onEvent(TaskEditorUiEvent.TitleChanged(it)) },
+                            label = { Text("Título *") },
+                            placeholder = { Text("¿Qué necesitas hacer?") },
+                            isError = uiState.titleError != null,
+                            supportingText = {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(uiState.titleError.orEmpty())
+                                    Text("${uiState.title.length}/${Task.MAX_TITLE_LENGTH}")
+                                }
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Next,
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onNext = { runCatching { descriptionFocusRequester.requestFocus() } },
+                            ),
+                            maxLines = 2,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(titleFocusRequester),
+                        )
+
+                        OutlinedTextField(
+                            value = uiState.description,
+                            onValueChange = { onEvent(TaskEditorUiEvent.DescriptionChanged(it)) },
+                            label = { Text("Descripción (opcional)") },
+                            placeholder = { Text("Añade notas o detalles clave...") },
+                            isError = uiState.descriptionError != null,
+                            supportingText = uiState.descriptionError?.let { error ->
+                                { Text(error) }
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                            ),
+                            minLines = 2,
+                            maxLines = 4,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(descriptionFocusRequester),
+                        )
+                    }
 
                         // Date & Time
                         Column(verticalArrangement = Arrangement.spacedBy(KronoSpacing.sm)) {
@@ -498,7 +570,13 @@ fun TaskEditorSheet(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { onEvent(TaskEditorUiEvent.TogglePersistentReminder) }
+                                        .toggleable(
+                                            value = uiState.isPersistentReminder,
+                                            role = Role.Switch,
+                                            onValueChange = {
+                                                onEvent(TaskEditorUiEvent.TogglePersistentReminder)
+                                            },
+                                        )
                                         .padding(
                                             horizontal = KronoSpacing.md,
                                             vertical = KronoSpacing.sm,
@@ -542,9 +620,7 @@ fun TaskEditorSheet(
                                     Spacer(modifier = Modifier.width(KronoSpacing.sm))
                                     Switch(
                                         checked = uiState.isPersistentReminder,
-                                        onCheckedChange = {
-                                            onEvent(TaskEditorUiEvent.TogglePersistentReminder)
-                                        },
+                                        onCheckedChange = null,
                                     )
                                 }
                             }
@@ -555,47 +631,13 @@ fun TaskEditorSheet(
                                 text = uiState.errorMessage,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                },
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(KronoSpacing.xs))
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                horizontal = KronoSpacing.lg,
-                                vertical = KronoSpacing.md,
-                            ),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        TextButton(
-                            onClick = { onEvent(TaskEditorUiEvent.RequestClose) },
-                            enabled = !uiState.isSaving,
-                            modifier = Modifier.heightIn(min = KronoSpacing.minTouchTarget),
-                        ) {
-                            Text("Cancelar")
-                        }
-                        Spacer(modifier = Modifier.width(KronoSpacing.sm))
-                        Button(
-                            onClick = { onEvent(TaskEditorUiEvent.Save) },
-                            enabled = !uiState.isSaving,
-                            modifier = Modifier.heightIn(min = KronoSpacing.minTouchTarget),
-                        ) {
-                            if (uiState.isSaving) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                )
-                                Spacer(modifier = Modifier.width(KronoSpacing.sm))
-                            }
-                            Text(if (uiState.isEditMode) "Guardar cambios" else "Guardar tarea")
-                        }
-                    }
+                        Spacer(modifier = Modifier.height(KronoSpacing.xl))
                 }
             }
         }
@@ -703,6 +745,7 @@ private fun EditorSectionLabel(text: String) {
         text = text,
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.semantics { heading() },
     )
 }
 

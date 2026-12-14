@@ -1,5 +1,6 @@
 package com.krono.app.ui.feature.calendar
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,14 +18,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.krono.app.core.common.DateTimeFormatters
@@ -57,7 +61,11 @@ fun WeekdayHeaderRow(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics {
+                        contentDescription = dayOfWeek.toSpanishFullName()
+                    },
             )
         }
     }
@@ -98,10 +106,30 @@ fun WeekStrip(
                 }
             }
 
-            val containerColor = when {
-                isSelected -> MaterialTheme.colorScheme.primaryContainer
-                else -> MaterialTheme.colorScheme.surface
-            }
+            val containerColor by animateColorAsState(
+                targetValue = if (isSelected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surface
+                },
+                label = "weekDayContainer",
+            )
+            val circleColor by animateColorAsState(
+                targetValue = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    Color.Transparent
+                },
+                label = "weekDayCircle",
+            )
+            val dayTextColor by animateColorAsState(
+                targetValue = when {
+                    isSelected -> MaterialTheme.colorScheme.onPrimary
+                    isToday -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
+                label = "weekDayText",
+            )
 
             Column(
                 modifier = Modifier
@@ -113,6 +141,9 @@ fun WeekStrip(
                     .semantics {
                         contentDescription = description
                         selected = isSelected
+                        if (isToday) {
+                            stateDescription = if (isSelected) "Hoy, seleccionado" else "Hoy"
+                        }
                     }
                     .padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -122,15 +153,16 @@ fun WeekStrip(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
+                        .background(circleColor)
                         .then(
-                            when {
-                                isSelected -> Modifier.background(MaterialTheme.colorScheme.primary)
-                                isToday -> Modifier.border(
+                            if (!isSelected && isToday) {
+                                Modifier.border(
                                     width = 1.5.dp,
                                     color = MaterialTheme.colorScheme.primary,
                                     shape = CircleShape,
                                 )
-                                else -> Modifier
+                            } else {
+                                Modifier
                             },
                         ),
                     contentAlignment = Alignment.Center,
@@ -138,11 +170,7 @@ fun WeekStrip(
                     Text(
                         text = date.dayOfMonth.toString(),
                         style = KronoNumericTypography.calendarDay,
-                        color = when {
-                            isSelected -> MaterialTheme.colorScheme.onPrimary
-                            isToday -> MaterialTheme.colorScheme.primary
-                            else -> MaterialTheme.colorScheme.onSurface
-                        },
+                        color = dayTextColor,
                     )
                 }
 
@@ -162,4 +190,14 @@ private fun DayOfWeek.toSpanishShortInitial(): String = when (this) {
     DayOfWeek.FRIDAY -> "V"
     DayOfWeek.SATURDAY -> "S"
     DayOfWeek.SUNDAY -> "D"
+}
+
+private fun DayOfWeek.toSpanishFullName(): String = when (this) {
+    DayOfWeek.MONDAY -> "Lunes"
+    DayOfWeek.TUESDAY -> "Martes"
+    DayOfWeek.WEDNESDAY -> "Miércoles"
+    DayOfWeek.THURSDAY -> "Jueves"
+    DayOfWeek.FRIDAY -> "Viernes"
+    DayOfWeek.SATURDAY -> "Sábado"
+    DayOfWeek.SUNDAY -> "Domingo"
 }

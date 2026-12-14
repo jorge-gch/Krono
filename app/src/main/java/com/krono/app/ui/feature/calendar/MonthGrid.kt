@@ -1,5 +1,6 @@
 package com.krono.app.ui.feature.calendar
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +28,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.krono.app.core.common.DateTimeFormatters
 import com.krono.app.domain.model.CalendarDaySummary
@@ -99,12 +102,19 @@ private fun MonthDayCell(
         }
     }
 
-    val textColor = when {
-        isSelected -> MaterialTheme.colorScheme.onPrimary
-        isToday -> MaterialTheme.colorScheme.primary
-        isInCurrentMonth -> MaterialTheme.colorScheme.onSurface
-        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
-    }
+    val textColor by animateColorAsState(
+        targetValue = when {
+            isSelected -> MaterialTheme.colorScheme.onPrimary
+            isToday -> MaterialTheme.colorScheme.primary
+            isInCurrentMonth -> MaterialTheme.colorScheme.onSurface
+            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
+        },
+        label = "monthDayText",
+    )
+    val circleColor by animateColorAsState(
+        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        label = "monthDayCircle",
+    )
 
     Column(
         modifier = modifier
@@ -114,6 +124,9 @@ private fun MonthDayCell(
             .semantics {
                 contentDescription = description
                 selected = isSelected
+                if (isToday) {
+                    stateDescription = if (isSelected) "Hoy, seleccionado" else "Hoy"
+                }
             }
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -123,15 +136,16 @@ private fun MonthDayCell(
             modifier = Modifier
                 .size(32.dp)
                 .clip(CircleShape)
+                .background(circleColor)
                 .then(
-                    when {
-                        isSelected -> Modifier.background(MaterialTheme.colorScheme.primary)
-                        isToday -> Modifier.border(
+                    if (!isSelected && isToday) {
+                        Modifier.border(
                             width = 1.5.dp,
                             color = MaterialTheme.colorScheme.primary,
                             shape = CircleShape,
                         )
-                        else -> Modifier
+                    } else {
+                        Modifier
                     },
                 ),
             contentAlignment = Alignment.Center,

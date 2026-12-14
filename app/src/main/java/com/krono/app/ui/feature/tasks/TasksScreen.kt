@@ -1,5 +1,10 @@
 package com.krono.app.ui.feature.tasks
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,8 +12,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,6 +24,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
@@ -63,6 +72,16 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -74,10 +93,12 @@ import com.krono.app.domain.model.TaskSortOrder
 import com.krono.app.ui.components.KronoConfirmDialog
 import com.krono.app.ui.components.KronoEmptyView
 import com.krono.app.ui.components.KronoErrorView
-import com.krono.app.ui.components.KronoLoadingView
+import com.krono.app.ui.components.KronoTaskListSkeleton
 import com.krono.app.ui.components.PostponeTaskSheet
 import com.krono.app.ui.components.TaskCard
+import com.krono.app.ui.theme.KronoAdaptiveContainer
 import com.krono.app.ui.theme.KronoSpacing
+import com.krono.app.ui.theme.kronoLayout
 
 @Composable
 fun TasksRoute(
@@ -140,22 +161,35 @@ fun TasksScreen(
 ) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var categoryMenuExpanded by remember { mutableStateOf(false) }
+    var hadSearchExpanded by remember { mutableStateOf(false) }
     val searchFocusRequester = remember { FocusRequester() }
+    val searchButtonFocusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val layout = MaterialTheme.kronoLayout
 
     LaunchedEffect(uiState.isSearchExpanded) {
         if (uiState.isSearchExpanded) {
-            searchFocusRequester.requestFocus()
+            hadSearchExpanded = true
+            runCatching { searchFocusRequester.requestFocus() }
+        } else if (hadSearchExpanded) {
+            hadSearchExpanded = false
+            runCatching { searchButtonFocusRequester.requestFocus() }
         }
     }
 
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets(0),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
+                scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                 ),
                 title = {
                     if (uiState.isSearchExpanded) {
@@ -164,9 +198,21 @@ fun TasksScreen(
                             onValueChange = { onEvent(TasksUiEvent.SearchQueryChanged(it)) },
                             placeholder = { Text("Buscar tareas...") },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = { focusManager.clearFocus() },
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .focusRequester(searchFocusRequester),
+                                .focusRequester(searchFocusRequester)
+                                .onPreviewKeyEvent { event ->
+                                    if (event.type == KeyEventType.KeyUp && event.key == Key.Escape) {
+                                        onEvent(TasksUiEvent.ToggleSearch(false))
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                },
                             colors = TextFieldDefaults.colors(
                                 focusedContainerColor = Color.Transparent,
                                 unfocusedContainerColor = Color.Transparent,
@@ -178,6 +224,7 @@ fun TasksScreen(
                         Text(
                             text = "Tareas",
                             style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.semantics { heading() },
                         )
                     }
                 },
@@ -194,6 +241,7 @@ fun TasksScreen(
                     } else {
                         IconButton(
                             onClick = { onEvent(TasksUiEvent.ToggleSearch(true)) },
+                            modifier = Modifier.focusRequester(searchButtonFocusRequester),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Search,
@@ -256,105 +304,81 @@ fun TasksScreen(
             }
         },
     ) { innerPadding ->
-        Column(
+        KronoAdaptiveContainer(
+            maxWidth = layout.contentMaxWidth,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding),
         ) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = KronoSpacing.lg),
-                horizontalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
-            ) {
-                items(
-                    items = TaskFilter.entries,
-                    key = { it.name },
-                ) { filter ->
-                    FilterChip(
-                        selected = uiState.selectedFilter == filter,
-                        onClick = { onEvent(TasksUiEvent.SelectFilter(filter)) },
-                        label = { Text(filter.toSpanishLabel()) },
-                    )
-                }
-            }
-
-            if (uiState.categories.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            horizontal = KronoSpacing.lg,
-                            vertical = KronoSpacing.xs,
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+            Column(modifier = Modifier.fillMaxSize()) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = layout.horizontalMargin),
+                    horizontalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
                 ) {
-                    Box {
-                        val selectedCategory = uiState.selectedCategory
+                    items(
+                        items = TaskFilter.entries,
+                        key = { it.name },
+                    ) { filter ->
                         FilterChip(
-                            selected = selectedCategory != null,
-                            onClick = { categoryMenuExpanded = true },
-                            leadingIcon = {
-                                if (selectedCategory != null) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(10.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(selectedCategory.colorHex)),
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.FilterList,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            },
-                            label = {
-                                Text(selectedCategory?.name ?: "Todas las categorías")
-                            },
-                            trailingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            },
+                            selected = uiState.selectedFilter == filter,
+                            onClick = { onEvent(TasksUiEvent.SelectFilter(filter)) },
+                            label = { Text(filter.toSpanishLabel()) },
                         )
+                    }
+                }
 
-                        DropdownMenu(
-                            expanded = categoryMenuExpanded,
-                            onDismissRequest = { categoryMenuExpanded = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Todas las categorías") },
-                                trailingIcon = if (uiState.selectedCategoryId == null) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                } else {
-                                    null
-                                },
-                                onClick = {
-                                    categoryMenuExpanded = false
-                                    onEvent(TasksUiEvent.SelectCategory(null))
-                                },
-                            )
-                            uiState.categories.forEach { category ->
-                                DropdownMenuItem(
-                                    text = { Text(category.name) },
-                                    leadingIcon = {
+                if (uiState.categories.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = layout.horizontalMargin,
+                                vertical = KronoSpacing.xs,
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Box {
+                            val selectedCategory = uiState.selectedCategory
+                            FilterChip(
+                                selected = selectedCategory != null,
+                                onClick = { categoryMenuExpanded = true },
+                                leadingIcon = {
+                                    if (selectedCategory != null) {
                                         Box(
                                             modifier = Modifier
-                                                .size(12.dp)
+                                                .size(10.dp)
                                                 .clip(CircleShape)
-                                                .background(Color(category.colorHex)),
+                                                .background(Color(selectedCategory.colorHex)),
                                         )
-                                    },
-                                    trailingIcon = if (uiState.selectedCategoryId == category.id) {
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.FilterList,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                },
+                                label = {
+                                    Text(selectedCategory?.name ?: "Todas las categorías")
+                                },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                            )
+
+                            DropdownMenu(
+                                expanded = categoryMenuExpanded,
+                                onDismissRequest = { categoryMenuExpanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Todas las categorías") },
+                                    trailingIcon = if (uiState.selectedCategoryId == null) {
                                         {
                                             Icon(
                                                 imageVector = Icons.Rounded.Check,
@@ -367,84 +391,150 @@ fun TasksScreen(
                                     },
                                     onClick = {
                                         categoryMenuExpanded = false
-                                        onEvent(TasksUiEvent.SelectCategory(category.id))
+                                        onEvent(TasksUiEvent.SelectCategory(null))
+                                    },
+                                )
+                                uiState.categories.forEach { category ->
+                                    DropdownMenuItem(
+                                        text = { Text(category.name) },
+                                        leadingIcon = {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(12.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(category.colorHex)),
+                                            )
+                                        },
+                                        trailingIcon = if (uiState.selectedCategoryId == category.id) {
+                                            {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                        onClick = {
+                                            categoryMenuExpanded = false
+                                            onEvent(TasksUiEvent.SelectCategory(category.id))
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = "Orden: ${uiState.selectedSort.toSpanishLabel()}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(if (uiState.isSearchExpanded) Modifier.imePadding() else Modifier),
+                ) {
+                    AnimatedContent(
+                        targetState = uiState,
+                        contentKey = { state ->
+                            when {
+                                state.isLoading -> "loading"
+                                state.errorMessage != null -> "error"
+                                state.isEmpty -> "empty"
+                                else -> "content"
+                            }
+                        },
+                        transitionSpec = {
+                            fadeIn(animationSpec = tween(200)) togetherWith
+                                fadeOut(animationSpec = tween(150))
+                        },
+                        label = "tasksListContent",
+                    ) { state ->
+                        when {
+                            state.isLoading -> {
+                                KronoTaskListSkeleton(horizontalPadding = layout.horizontalMargin)
+                            }
+
+                            state.errorMessage != null -> {
+                                KronoErrorView(
+                                    title = "No se pudieron cargar las tareas",
+                                    message = state.errorMessage,
+                                    onRetry = { onEvent(TasksUiEvent.Retry) },
+                                )
+                            }
+
+                            state.isEmpty -> {
+                                val hasSearchOrCategory = state.searchQuery.isNotBlank() ||
+                                    state.selectedCategoryId != null
+                                val emptySpec = emptyStateFor(
+                                    filter = state.selectedFilter,
+                                    hasSearchOrCategory = hasSearchOrCategory,
+                                )
+                                KronoEmptyView(
+                                    icon = emptySpec.icon,
+                                    title = emptySpec.title,
+                                    subtitle = emptySpec.subtitle,
+                                    actionLabel = when {
+                                        hasSearchOrCategory -> "Limpiar filtros"
+                                        emptySpec.showCreateCta -> "Nueva tarea"
+                                        else -> null
+                                    },
+                                    onAction = when {
+                                        hasSearchOrCategory -> {
+                                            {
+                                                if (state.isSearchExpanded || state.searchQuery.isNotEmpty()) {
+                                                    onEvent(TasksUiEvent.ToggleSearch(false))
+                                                }
+                                                onEvent(TasksUiEvent.SelectCategory(null))
+                                            }
+                                        }
+
+                                        emptySpec.showCreateCta -> onCreateTask
+                                        else -> null
                                     },
                                 )
                             }
-                        }
-                    }
 
-                    Text(
-                        text = "Orden: ${uiState.selectedSort.toSpanishLabel()}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            Box(modifier = Modifier.weight(1f)) {
-                when {
-                    uiState.isLoading -> {
-                        KronoLoadingView(message = "Cargando tareas...")
-                    }
-
-                    uiState.errorMessage != null -> {
-                        KronoErrorView(
-                            title = "No se pudieron cargar las tareas",
-                            message = uiState.errorMessage,
-                            onRetry = { onEvent(TasksUiEvent.Retry) },
-                        )
-                    }
-
-                    uiState.isEmpty -> {
-                        val emptySpec = emptyStateFor(
-                            filter = uiState.selectedFilter,
-                            hasSearchOrCategory = uiState.searchQuery.isNotBlank() ||
-                                uiState.selectedCategoryId != null,
-                        )
-                        KronoEmptyView(
-                            icon = emptySpec.icon,
-                            title = emptySpec.title,
-                            subtitle = emptySpec.subtitle,
-                            actionLabel = if (emptySpec.showCreateCta) "Nueva tarea" else null,
-                            onAction = if (emptySpec.showCreateCta) onCreateTask else null,
-                        )
-                    }
-
-                    else -> {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                start = KronoSpacing.lg,
-                                end = KronoSpacing.lg,
-                                top = KronoSpacing.sm,
-                                bottom = 92.dp,
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
-                        ) {
-                            items(
-                                items = uiState.tasks,
-                                key = { it.task.id },
-                                contentType = { "task_card" },
-                            ) { item ->
-                                TaskCard(
-                                    taskWithDetails = item,
-                                    today = uiState.today,
-                                    nowTime = uiState.nowTime,
-                                    onToggleComplete = {
-                                        onEvent(TasksUiEvent.ToggleTaskCompletion(item))
-                                    },
-                                    onClick = { onTaskClick(item.task.id) },
-                                    onPostpone = {
-                                        onEvent(TasksUiEvent.RequestPostpone(item))
-                                    },
-                                    onEdit = { onEditTask(item.task.id) },
-                                    onDelete = {
-                                        onEvent(TasksUiEvent.RequestDelete(item))
-                                    },
-                                    modifier = Modifier.animateItem(),
-                                )
+                            else -> {
+                                LazyColumn(
+                                    state = listState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(
+                                        start = layout.horizontalMargin,
+                                        end = layout.horizontalMargin,
+                                        top = KronoSpacing.sm,
+                                        bottom = 92.dp,
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(KronoSpacing.sm),
+                                ) {
+                                    items(
+                                        items = state.tasks,
+                                        key = { it.task.id },
+                                        contentType = { "task_card" },
+                                    ) { item ->
+                                        TaskCard(
+                                            taskWithDetails = item,
+                                            today = state.today,
+                                            nowTime = state.nowTime,
+                                            onToggleComplete = {
+                                                onEvent(TasksUiEvent.ToggleTaskCompletion(item))
+                                            },
+                                            onClick = { onTaskClick(item.task.id) },
+                                            onPostpone = {
+                                                onEvent(TasksUiEvent.RequestPostpone(item))
+                                            },
+                                            onEdit = { onEditTask(item.task.id) },
+                                            onDelete = {
+                                                onEvent(TasksUiEvent.RequestDelete(item))
+                                            },
+                                            modifier = Modifier.animateItem(),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
